@@ -99,6 +99,32 @@ static void NFBDesktopTestCheckpoint(NSUInteger point) {
 #define NFBDesktopTestCheckpoint(point) ((void)0)
 #endif
 
+// Observe structural metadata only: no window activation, snapshots, labels or reparenting.
+static void NFBTraceNativeBar(NSString *phase, NSUInteger identifier, UIView *desktop) {
+    if (!NFBDebugLoggingEnabled() || !NSThread.isMainThread) return;
+    @try {
+        NSUInteger visited=0, hits=0, windows=0;
+        for (UIWindow *window in NFBDesktopWindows()) {
+            if (++windows>40 || hits>=32) break;
+            UIStatusBarManager *manager=window.windowScene.statusBarManager;
+            if (window==desktop.window || window.isKeyWindow)
+                NFBDebugLog(@"native-status: %@ session=%lu window=%@ key=%d manager=%d hidden=%d barFrame=%@",phase,(unsigned long)identifier,NSStringFromClass(window.class),window.isKeyWindow,manager!=nil,manager.statusBarHidden,NSStringFromCGRect(manager.statusBarFrame));
+            NSMutableArray<UIView *> *queue=[NSMutableArray arrayWithObject:window];
+            for (NSUInteger i=0;i<queue.count && hits<32;i++) {
+                UIView *v=queue[i]; visited++;
+                NSString *name=NSStringFromClass(v.class);
+                if ([name rangeOfString:@"StatusBar" options:NSCaseInsensitiveSearch].location!=NSNotFound) {
+                    UIView *blocked=nil;
+                    for (UIView *p=v;p;p=p.superview) if (p.hidden || p.alpha<0.01 || p.layer.hidden || p.layer.opacity<0.01) { blocked=p; break; }
+                    NFBDebugLog(@"native-status: %@ session=%lu view=%@ parent=%@ window=%@ level=%.1f frame=%@ blockedBy=%@ inDesktop=%d",phase,(unsigned long)identifier,name,NSStringFromClass(v.superview.class),NSStringFromClass(window.class),window.windowLevel,NSStringFromCGRect([v convertRect:v.bounds toView:window]),NSStringFromClass(blocked.class),[v isDescendantOfView:desktop]);
+                    hits++;
+                }
+                for (UIView *child in v.subviews) { if (queue.count>=160) break; [queue addObject:child]; }
+            }
+        }
+        NFBDebugLog(@"native-status: %@ session=%lu visited=%lu candidates=%lu",phase,(unsigned long)identifier,(unsigned long)visited,(unsigned long)hits);
+    } @catch (__unused NSException *error) { NFBDebugLog(@"native-status: sample unavailable"); }
+}
 NSUInteger NFBDesktopSessionIdentifier(void) { return session && !session.restoring ? session.identifier : 0; }
 BOOL NFBMovieDesktopParked(void) { return session && !session.restoring && session.movieParked; }
 void NFBSetMovieDesktopParked(NSUInteger identifier, BOOL parked) {
@@ -112,6 +138,15 @@ void NFBSetMovieDesktopParked(NSUInteger identifier, BOOL parked) {
         active.hostedWindowLevel=UIWindowLevelStatusBar-2;
         active.window.windowLevel=active.hostedWindowLevel;
         NFBDebugLog(@"movie-status: desktop=%.1f openTier=%.1f statusTier=%.1f",active.hostedWindowLevel,active.hostedWindowLevel+1,(CGFloat)UIWindowLevelStatusBar);
+    }
+    BOOL sample=NFBDebugLoggingEnabled() && (!active.moviePersistent || active.movieParked!=parked);
+    if (sample) {
+        __weak NFBDesktopSession *weakSession=active;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(0.35*NSEC_PER_SEC)),dispatch_get_main_queue(),^{
+            NFBDesktopSession *s=weakSession;
+            if (s && s==session && !s.restoring && s.movieParked==parked)
+                NFBTraceNativeBar(parked ? @"lower-app" : @"lower-desktop",identifier,s.desktop);
+        });
     }
     active.moviePersistent=YES;
     if (active.movieParked==parked) return;
@@ -1396,6 +1431,7 @@ BOOL NFBShowDesktopInSplit(UIView *anchor) {
         NFBInstallDesktopFolderAnimationHook();
 #endif
         next.window = window;
+        NFBTraceNativeBar(@"before-borrow",next.identifier,desktop);
         next.originalWindowLevel = window.windowLevel;
         next.originalWindowAlpha = window.alpha;
         next.originalWindowHidden = window.hidden;
