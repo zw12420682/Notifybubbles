@@ -21,6 +21,9 @@ void NFBErrorLog(NSString *format, ...) { (void)format; }
 NFBWindowState *NFBCurrentWindowState(void) { return fixtureState; }
 void NFBInvalidateWindowState(void) {}
 UIView *NFBHomeSwipeCloseWindow(void) { return currentTarget; }
+static BOOL fixtureDesktopActive, fixtureDesktopParked;
+BOOL NFBDesktopSplitActive(void) { return fixtureDesktopActive; }
+BOOL NFBMovieDesktopParked(void) { return fixtureDesktopParked; }
 BOOL NFBCloseHomeSwipeWindow(UIView *target) {
     if (target != currentTarget) return NO;
     lastClosed = target; ++closeCalls; return YES;
@@ -146,6 +149,20 @@ static void NFBRunHomeSwipeTests(UIWindow *host) {
     target.frame=CGRectMake(0,0,200,300);
     fixtureState.home=NO;
     NFBCheck(closeCalls==guardedClose,@"guard never closes by itself");
+    // Hosted desktop pane: no Open target, but the pull must stay inert at home.
+    currentTarget=nil; fixtureState.home=YES; fixtureDesktopActive=YES; fixtureDesktopParked=NO;
+    NSUInteger paneOriginal=originalCalls;
+    pan.fixtureState=UIGestureRecognizerStateBegan;
+    pan.fixtureTranslation=CGPointMake(-5.6667,-0.3333); pan.fixtureVelocity=CGPointMake(-68.07,-4.0);
+    [manager grabberTongueBeganPulling:tongue withDistance:19.3 andVelocity:4.0 andGesture:pan];
+    NFBTestPhase(manager,pan,1); NFBTestPhase(manager,pan,2);
+    NFBCheck(originalCalls==paneOriginal && closeCalls==guardedClose,
+        @"visible desktop pane keeps the pull away from the app switcher");
+    fixtureDesktopParked=YES;
+    [manager grabberTongueBeganPulling:tongue withDistance:19.3 andVelocity:4.0 andGesture:pan];
+    NFBTestPhase(manager,pan,1); NFBTestPhase(manager,pan,2);
+    NFBCheck(originalCalls==paneOriginal+3,@"parked desktop restores the native switcher gesture");
+    fixtureDesktopActive=NO; fixtureDesktopParked=NO; fixtureState.home=NO;
     native=originalCalls; // later scenarios compare against the current stream count
     for (NSUInteger scenario=0; scenario<9; ++scenario) {
         currentTarget=target; target.hidden=NO; target.miniWindowModeEnabled=NO;

@@ -5,6 +5,7 @@
 #import "NFBSplitCoordinator.h"
 #import "NFBPrivate.h"
 #import "NFBDebugLog.h"
+#import "NFBDesktopHost.h"
 #import <objc/runtime.h>
 #ifndef NFB_HOME_SWIPE_TEST
 #import <substrate.h>
@@ -131,13 +132,18 @@ static NFBHomeSwipeSession *NFBHomeSwipeBegin(id manager, id tongue, double dist
         // perform no action; a deliberate second pull still owns the real close.
         NFBWindowState *state = NFBCurrentWindowState();
         UIView *visibleSplit = state.home ? NFBHomeSwipeCloseWindow() : nil;
-        if (visibleSplit && NFBHomeSwipeSplitOnScreen(visibleSplit) && distance > 0 && velocity > 0) {
+        // The hosted desktop pane is not an Open window, so it has no swipe
+        // target; still, at home a forwarded pull would raise the switcher over
+        // the movie layout. Keep that gesture inert while the pane is on screen.
+        BOOL desktopPane = NFBDesktopSplitActive() && !NFBMovieDesktopParked();
+        if (state.home && distance > 0 && velocity > 0 &&
+            ((visibleSplit && NFBHomeSwipeSplitOnScreen(visibleSplit)) || desktopPane)) {
             NFBHomeSwipeSession *guard = [NFBHomeSwipeSession new];
             guard.guardOnly = YES; guard.tongue = tongue; guard.recognizer = recognizer;
             guard.operationEpoch = NFBSplitCoordinator.shared.operationEpoch;
             guard.configuration = NFBHomeSwipeConfiguration;
-            NFBDebugLog(@"home-swipe: guarded visible split pull distance=%.1f velocity=%.1f frame=%@",
-                distance, velocity, NSStringFromCGRect([visibleSplit convertRect:visibleSplit.bounds toView:visibleSplit.window]));
+            NFBDebugLog(@"home-swipe: guarded %@ pull distance=%.1f velocity=%.1f",
+                visibleSplit ? @"visible split" : @"desktop pane", distance, velocity);
             return guard;
         }
         return nil;
