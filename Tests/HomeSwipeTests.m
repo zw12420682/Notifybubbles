@@ -135,8 +135,17 @@ static void NFBRunHomeSwipeTests(UIWindow *host) {
     NFBTestPhase(manager,pan,1); NFBTestPhase(manager,pan,2);
     NFBCheck(originalCalls==guardedOriginal && closeCalls==guardedClose,
         @"rejected upward pull at home is consumed without system home or close");
+    // A split that is not actually on screen must never eat the app-switcher pull.
+    currentTarget=target; fixtureState.home=YES; target.frame=CGRectMake(0,-2000,200,300);
+    pan.fixtureState=UIGestureRecognizerStateBegan;
+    pan.fixtureTranslation=CGPointMake(12.3333,-0.6667); pan.fixtureVelocity=CGPointMake(164.3,-8.88);
+    [manager grabberTongueBeganPulling:tongue withDistance:17 andVelocity:8.9 andGesture:pan];
+    NFBTestPhase(manager,pan,1); NFBTestPhase(manager,pan,2);
+    NFBCheck(originalCalls==guardedOriginal+3 && closeCalls==guardedClose,
+        @"offscreen split keeps the native home/switcher stream");
+    target.frame=CGRectMake(0,0,200,300);
     fixtureState.home=NO;
-    NFBCheck(originalCalls==guardedOriginal,@"guard leaves later streams untouched");
+    NFBCheck(closeCalls==guardedClose,@"guard never closes by itself");
     for (NSUInteger scenario=0; scenario<9; ++scenario) {
         currentTarget=target; target.hidden=NO; target.miniWindowModeEnabled=NO;
         target.isClosingWithKeepAliveAnimation=NO; target.bundleID=@"test.B";

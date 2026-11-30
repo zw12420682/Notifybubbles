@@ -39,6 +39,15 @@ void NFBConfigureHomeSwipeClose(BOOL enabled) {
     if (NFBHomeSwipeEnabled != enabled) ++NFBHomeSwipeConfiguration;
     NFBHomeSwipeEnabled = enabled;
 }
+// The guard only protects a pane the user can actually see. A stale or parked
+// reference must never swallow the system's app-switcher gesture.
+static BOOL NFBHomeSwipeSplitOnScreen(UIView *window) {
+    if (!NSThread.isMainThread || !window.window || window.hidden || window.alpha < 0.01) return NO;
+    CGRect screen = window.window.bounds;
+    CGRect frame = [window convertRect:window.bounds toView:window.window];
+    CGRect visible = CGRectIntersection(screen, frame);
+    return !CGRectIsNull(visible) && CGRectGetWidth(visible) >= 40 && CGRectGetHeight(visible) >= 40;
+}
 static BOOL NFBHomeSwipeUnlocked(void) {
     id lock = NFBSingleton(@"SBLockScreenManager");
     return lock && !NFBCheckedBool(lock, @"isUILocked", YES);
@@ -121,13 +130,14 @@ static NFBHomeSwipeSession *NFBHomeSwipeBegin(id manager, id tongue, double dist
         // the system home transaction dismiss that split. Consume it instead and
         // perform no action; a deliberate second pull still owns the real close.
         NFBWindowState *state = NFBCurrentWindowState();
-        if (state.home && distance > 0 && velocity > 0 && NFBHomeSwipeCloseWindow()) {
+        UIView *visibleSplit = state.home ? NFBHomeSwipeCloseWindow() : nil;
+        if (visibleSplit && NFBHomeSwipeSplitOnScreen(visibleSplit) && distance > 0 && velocity > 0) {
             NFBHomeSwipeSession *guard = [NFBHomeSwipeSession new];
             guard.guardOnly = YES; guard.tongue = tongue; guard.recognizer = recognizer;
             guard.operationEpoch = NFBSplitCoordinator.shared.operationEpoch;
             guard.configuration = NFBHomeSwipeConfiguration;
-            NFBDebugLog(@"home-swipe: guarded home split pull distance=%.1f velocity=%.1f",
-                distance, velocity);
+            NFBDebugLog(@"home-swipe: guarded visible split pull distance=%.1f velocity=%.1f frame=%@",
+                distance, velocity, NSStringFromCGRect([visibleSplit convertRect:visibleSplit.bounds toView:visibleSplit.window]));
             return guard;
         }
         return nil;
