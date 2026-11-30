@@ -146,6 +146,7 @@ static void NFBRunHomeSwipeTests(UIWindow *host) {
     target.frame=CGRectMake(0,0,200,300);
     fixtureState.home=NO;
     NFBCheck(closeCalls==guardedClose,@"guard never closes by itself");
+    native=originalCalls; // later scenarios compare against the current stream count
     for (NSUInteger scenario=0; scenario<9; ++scenario) {
         currentTarget=target; target.hidden=NO; target.miniWindowModeEnabled=NO;
         target.isClosingWithKeepAliveAnimation=NO; target.bundleID=@"test.B";
