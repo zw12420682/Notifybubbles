@@ -125,6 +125,18 @@ static void NFBRunHomeSwipeTests(UIWindow *host) {
     currentTarget=target; NSUInteger native=originalCalls;
     NFBTestPhase(manager,pan,0); NFBTestPhase(manager,pan,3); NFBTestPhase(manager,pan,2);
     NFBCheck(closeCalls==1 && originalCalls==native,@"cancel consumes tail without closing or returning A home");
+    // Device sample: at home with a proven split, a shallow rejected start must not
+    // reach the system home transaction (that would dismiss the split behind the user).
+    currentTarget=target; fixtureState.home=YES;
+    NSUInteger guardedOriginal=originalCalls, guardedClose=closeCalls;
+    pan.fixtureState=UIGestureRecognizerStateBegan;
+    pan.fixtureTranslation=CGPointMake(12.3333,-0.6667); pan.fixtureVelocity=CGPointMake(164.3,-8.88);
+    [manager grabberTongueBeganPulling:tongue withDistance:17 andVelocity:8.9 andGesture:pan];
+    NFBTestPhase(manager,pan,1); NFBTestPhase(manager,pan,2);
+    NFBCheck(originalCalls==guardedOriginal && closeCalls==guardedClose,
+        @"rejected upward pull at home is consumed without system home or close");
+    fixtureState.home=NO;
+    NFBCheck(originalCalls==guardedOriginal,@"guard leaves later streams untouched");
     for (NSUInteger scenario=0; scenario<9; ++scenario) {
         currentTarget=target; target.hidden=NO; target.miniWindowModeEnabled=NO;
         target.isClosingWithKeepAliveAnimation=NO; target.bundleID=@"test.B";

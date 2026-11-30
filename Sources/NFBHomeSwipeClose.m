@@ -29,6 +29,8 @@ static char NFBHomeSwipeSessionKey;
 @property(nonatomic,copy) NSString *bundle, *sceneKey;
 @property(nonatomic) NSUInteger operationEpoch, configuration;
 @property(nonatomic) BOOL invalid, finished;
+// Declined upward pull kept away from the system home transaction.
+@property(nonatomic) BOOL guardOnly;
 @end
 @implementation NFBHomeSwipeSession @end
 
@@ -115,6 +117,19 @@ static NFBHomeSwipeSession *NFBHomeSwipeBegin(id manager, id tongue, double dist
         NFBStartRejectTrace(tongue,recognizer);
         NFBDebugLog(@"home-swipe: begin rejected translation=%@ velocity=%@ native=%.1f/%.1f",
             NSStringFromCGPoint(translation), NSStringFromCGPoint(speed), distance, velocity);
+        // Already at home with a proven portrait split: forwarding this stream lets
+        // the system home transaction dismiss that split. Consume it instead and
+        // perform no action; a deliberate second pull still owns the real close.
+        NFBWindowState *state = NFBCurrentWindowState();
+        if (state.home && distance > 0 && velocity > 0 && NFBHomeSwipeCloseWindow()) {
+            NFBHomeSwipeSession *guard = [NFBHomeSwipeSession new];
+            guard.guardOnly = YES; guard.tongue = tongue; guard.recognizer = recognizer;
+            guard.operationEpoch = NFBSplitCoordinator.shared.operationEpoch;
+            guard.configuration = NFBHomeSwipeConfiguration;
+            NFBDebugLog(@"home-swipe: guarded home split pull distance=%.1f velocity=%.1f",
+                distance, velocity);
+            return guard;
+        }
         return nil;
     }
     NFBInvalidateWindowState();
@@ -151,6 +166,14 @@ static void NFBHomeSwipePull(id manager, SEL command, id tongue, double distance
         @try { session = NFBHomeSwipeBegin(manager, tongue, distance, velocity); }
         @catch (NSException *error) { NFBErrorLog(@"home-swipe: begin %@", error); }
         objc_setAssociatedObject(manager, &NFBHomeSwipeSessionKey, session, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    if (session && session.guardOnly) {
+        if (phase < 2) return;
+        if (!session.finished) {
+            session.finished = YES;
+            NFBDebugLog(@"home-swipe: guarded pull ended without action");
+        }
+        return;
     }
     if (!session || session.tongue != tongue) {
         @try { NFBObserveRejectPhase(tongue,phase); } @catch (__unused NSException *error) { NFBResetRejectTrace(); }

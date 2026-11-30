@@ -31,9 +31,6 @@ typedef NS_ENUM(NSUInteger, NFBDesktopMutationPhase) {
 @property(nonatomic, strong) UIView *panel;
 @property(nonatomic, strong) UIView *canvas;
 @property(nonatomic, strong) UIView *desktopHost;
-@property(nonatomic,strong) UIView *localStatusClip;
-@property(nonatomic,strong) id localStatusOwner;
-@property(nonatomic) BOOL triedLocalStatus;
 @property(nonatomic, strong) UIView *desktop;
 @property(nonatomic, strong) UIView *originalParent;
 @property(nonatomic, weak) UIView *anchor;
@@ -102,67 +99,6 @@ static void NFBDesktopTestCheckpoint(NSUInteger point) {
 #define NFBDesktopTestCheckpoint(point) ((void)0)
 #endif
 
-// Observe structural metadata only: no window activation, snapshots, labels or reparenting.
-static void NFBTraceNativeBar(NSString *phase, NSUInteger identifier, UIView *desktop) {
-    if (!NFBDebugLoggingEnabled() || !NSThread.isMainThread) return;
-    @try {
-        NSUInteger visited=0, hits=0, windows=0;
-        for (UIWindow *window in NFBDesktopWindows()) {
-            if (++windows>40 || hits>=32) break;
-            UIStatusBarManager *manager=window.windowScene.statusBarManager;
-            if (window==desktop.window || window.isKeyWindow)
-                NFBDebugLog(@"native-status: %@ session=%lu window=%@ key=%d manager=%d hidden=%d barFrame=%@",phase,(unsigned long)identifier,NSStringFromClass(window.class),window.isKeyWindow,manager!=nil,manager.statusBarHidden,NSStringFromCGRect(manager.statusBarFrame));
-            NSMutableArray<UIView *> *queue=[NSMutableArray arrayWithObject:window];
-            for (NSUInteger i=0;i<queue.count && hits<32;i++) {
-                UIView *v=queue[i]; visited++;
-                NSString *name=NSStringFromClass(v.class);
-                if ([name rangeOfString:@"StatusBar" options:NSCaseInsensitiveSearch].location!=NSNotFound) {
-                    UIView *blocked=nil;
-                    for (UIView *p=v;p;p=p.superview) if (p.hidden || p.alpha<0.01 || p.layer.hidden || p.layer.opacity<0.01) { blocked=p; break; }
-                    NFBDebugLog(@"native-status: %@ session=%lu view=%@ parent=%@ window=%@ level=%.1f frame=%@ blockedBy=%@ inDesktop=%d",phase,(unsigned long)identifier,name,NSStringFromClass(v.superview.class),NSStringFromClass(window.class),window.windowLevel,NSStringFromCGRect([v convertRect:v.bounds toView:window]),NSStringFromClass(blocked.class),[v isDescendantOfView:desktop]);
-                    hits++;
-                }
-                for (UIView *child in v.subviews) { if (queue.count>=160) break; [queue addObject:child]; }
-            }
-        }
-        NFBDebugLog(@"native-status: %@ session=%lu visited=%lu candidates=%lu",phase,(unsigned long)identifier,(unsigned long)visited,(unsigned long)hits);
-    } @catch (__unused NSException *error) { NFBDebugLog(@"native-status: sample unavailable"); }
-}
-// Only use a local presentation supplied by the system. Never detach the
-// shared bar, override scene visibility, or synthesize labels / indicator data.
-static void NFBDropLocalStatus(NFBDesktopSession *s) {
-    [s.localStatusClip removeFromSuperview]; s.localStatusClip=nil;
-    s.localStatusOwner=nil; s.triedLocalStatus=NO;
-}
-static void NFBMountLocalStatus(NFBDesktopSession *s) {
-    if (!s || s.restoring || s.movieParked || !s.moviePersistent || s.triedLocalStatus ||
-        !s.desktopHost.window || s.desktop.superview!=s.desktopHost) return;
-    s.triedLocalStatus=YES;
-    @try {
-        UIStatusBarManager *manager=s.window.windowScene.statusBarManager;
-        id owner=NFBCheckedObject(manager,@"createLocalStatusBar");
-        UIView *bar=[owner isKindOfClass:UIView.class] ? owner : NFBCheckedObject(owner,@"statusBar");
-        if (![bar isKindOfClass:UIView.class] || [bar isKindOfClass:UIWindow.class] || bar.window || bar.superview) {
-            NFBDebugLog(@"desktop-local-status: no detached native bar owner=%@ bar=%@",NSStringFromClass([owner class]),NSStringFromClass([bar class])); return;
-        }
-        CGRect bounds=s.desktopHost.bounds;
-        CGFloat h=CGRectGetHeight(manager.statusBarFrame);
-        if (!isfinite(h) || h<16 || h>64) h=s.window.safeAreaInsets.top;
-        if (!isfinite(h) || h<16 || h>64) h=47;
-        if (CGRectGetWidth(bounds)<120 || CGRectGetHeight(bounds)<2*h) return;
-        UIView *clip=[[UIView alloc] initWithFrame:CGRectMake(CGRectGetMinX(bounds),CGRectGetMinY(bounds),CGRectGetWidth(bounds),h)];
-        clip.backgroundColor=UIColor.clearColor; clip.clipsToBounds=YES;
-        clip.userInteractionEnabled=NO; clip.accessibilityElementsHidden=YES;
-        clip.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleBottomMargin;
-        s.localStatusOwner=owner; s.localStatusClip=clip;
-        bar.frame=clip.bounds; bar.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
-        [clip addSubview:bar]; [s.desktopHost addSubview:clip]; [bar setNeedsLayout];
-        NFBDebugLog(@"desktop-local-status: attached session=%lu owner=%@ view=%@ frame=%@ hidden=%d",(unsigned long)s.identifier,NSStringFromClass([owner class]),NSStringFromClass(bar.class),NSStringFromCGRect(clip.frame),bar.hidden);
-    } @catch (__unused NSException *err) {
-        NFBDropLocalStatus(s); s.triedLocalStatus=YES;
-        NFBDebugLog(@"desktop-local-status: local presentation unavailable");
-    }
-}
 NSUInteger NFBDesktopSessionIdentifier(void) { return session && !session.restoring ? session.identifier : 0; }
 BOOL NFBMovieDesktopParked(void) { return session && !session.restoring && session.movieParked; }
 void NFBSetMovieDesktopParked(NSUInteger identifier, BOOL parked) {
@@ -177,19 +113,9 @@ void NFBSetMovieDesktopParked(NSUInteger identifier, BOOL parked) {
         active.window.windowLevel=active.hostedWindowLevel;
         NFBDebugLog(@"movie-status: desktop=%.1f openTier=%.1f statusTier=%.1f",active.hostedWindowLevel,active.hostedWindowLevel+1,(CGFloat)UIWindowLevelStatusBar);
     }
-    BOOL sample=NFBDebugLoggingEnabled() && (!active.moviePersistent || active.movieParked!=parked);
-    if (sample) {
-        __weak NFBDesktopSession *weakSession=active;
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(0.35*NSEC_PER_SEC)),dispatch_get_main_queue(),^{
-            NFBDesktopSession *s=weakSession;
-            if (s && s==session && !s.restoring && s.movieParked==parked)
-                NFBTraceNativeBar(parked ? @"lower-app" : @"lower-desktop",identifier,s.desktop);
-        });
-    }
     active.moviePersistent=YES;
-    if (active.movieParked==parked) { if (!parked) NFBMountLocalStatus(active); return; }
+    if (active.movieParked==parked) return;
     active.movieParked=parked;
-    if (parked) NFBDropLocalStatus(active); else NFBMountLocalStatus(active);
     if (parked) {
         [NFBMovieHostLease() releaseSession:identifier];
         active.widgetRefreshCancelled=YES;
@@ -1272,7 +1198,6 @@ static void NFBLogHomeReturn(NSString *phase, NSUInteger identifier, UIView *des
     if (timing) NFBLogHomeReturn(@"before",self.identifier,self.desktop);
     [NFBMovieHostLease() releaseSession:self.identifier];
     self.restoring=YES;
-    NFBDropLocalStatus(self);
     self.mutationPhase=NFBDesktopMutationRestoring;
     self.widgetRefreshCancelled=YES;
     if (NFBDebugLoggingEnabled()) {
@@ -1471,7 +1396,6 @@ BOOL NFBShowDesktopInSplit(UIView *anchor) {
         NFBInstallDesktopFolderAnimationHook();
 #endif
         next.window = window;
-        NFBTraceNativeBar(@"before-borrow",next.identifier,desktop);
         next.originalWindowLevel = window.windowLevel;
         next.originalWindowAlpha = window.alpha;
         next.originalWindowHidden = window.hidden;
