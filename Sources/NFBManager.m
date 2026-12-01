@@ -2058,10 +2058,10 @@ static NSString *NFBFrontmostAppID(void) {
             [switcherGroup addObject:app];
         }
     }
-    // Every column now lists the real app switcher; the split/expanded column only
-    // shows a capped viewport and scrolls the rest.
+    // Split/expanded: newest first, matching the collapsed section whose rows are
+    // laid out bottom-up. One order everywhere, and the newest needs no scrolling.
     NSMutableArray<NSString *> *liveSwitcher = [NSMutableArray array];
-    if (!collapse) for (NSString *app in self.lastSwitcher ?: @[])
+    if (!collapse) for (NSString *app in (self.lastSwitcher ?: @[]).reverseObjectEnumerator)
         if (![self.dismissedSwitcher containsObject:app] && ![self.closingApps containsObject:app]) [liveSwitcher addObject:app];
     NSArray<NSString *> *recentGroup = collapse ? switcherGroup : liveSwitcher;
     NSMutableOrderedSet<NSString *> *columnApps = [NSMutableOrderedSet orderedSet];
@@ -2215,7 +2215,6 @@ static NSString *NFBFrontmostAppID(void) {
     NFBSetCaptureHidden(self.window.rootViewController.view, self.hideInScreenshots);
     [self setColumnOffscreen:NO];
     UIView *root = self.window.rootViewController.view;
-    CGFloat oldBottomOffset = MAX(0, self.rail.contentSize.height - self.rail.bounds.size.height) - self.rail.contentOffset.y;
     CGRect bounds = root.bounds;
     UIEdgeInsets safe = root.safeAreaInsets;
     CGFloat top = MAX(safe.top, 48) + 30;
@@ -2553,7 +2552,9 @@ static NSString *NFBFrontmostAppID(void) {
     self.rail.contentSize = CGSizeMake(railFrameWidth, contentHeight);
     CGFloat maxOffset = MAX(0, self.rail.contentSize.height - height);
     if (!self.rail.dragging && !self.rail.decelerating) {
-        CGFloat offset = attachmentChanged ? maxOffset - oldBottomOffset : self.rail.contentOffset.y;
+        // Newest rows sit at the top now: keep the current position instead of
+        // jumping to the bottom. The explicit reveal below still moves the column.
+        CGFloat offset = self.rail.contentOffset.y;
         offset = MAX(0, MIN(maxOffset, offset));
         NSUInteger activeIndex = [unreadScrollApps indexOfObject:active ?: @""];
         BOOL revealActive=activeIndex != NSNotFound && (attachmentChanged || orderChanged ||
@@ -2614,7 +2615,7 @@ static NSString *NFBFrontmostAppID(void) {
             diameter:diameter duration:(hideEdgeIcons ? 0 : layoutDuration)];
         CGAffineTransform target = CGAffineTransformIdentity;
         CGRect targetBounds = CGRectMake(0, 0, side, side);
-        // Keep the same bottom-first app ordering on desktop and in split view.
+        // Rows follow list order, which now runs newest first.
         NSUInteger parentRows = fixedRow ? fixedApps.count : rowCount;
         CGFloat rowY = NFBRowCenter(parentRows, rowIndex, step, side);
         CGFloat corner = diameter * 0.23;
