@@ -407,6 +407,9 @@ static double NFBNumber(NSString *key, double fallback) {
 // Width the restored record was last checked against; 0 until the first layout.
 @property(nonatomic) CGFloat restoredRailLastWidth;
 @property(nonatomic) BOOL splitLayout;
+// Split exit can report an empty switcher while Open is still tearing down.
+// Keep the last real column for a bounded moment instead of a zero-height rail.
+@property(nonatomic) CFTimeInterval splitEndedAt;
 - (void)touchColumn;
 @property(nonatomic, strong) UIVisualEffectView *railMaterial;
 @property(nonatomic, copy) NSString *watchedFloating;
@@ -2079,6 +2082,13 @@ static NSString *NFBFrontmostAppID(void) {
     if (separateEdgeSections) [scrollingApps removeObjectsInArray:fixedApps];
     NSArray<NSString *> *unreadScrollApps = separateEdgeSections ? scrollingApps : railApps;
     NSMutableArray<NSString *> *displayApps = [railApps mutableCopy];
+    if (!displayApps.count && self.lastLayoutApps.count && !self.closingApps.count &&
+        CACurrentMediaTime() - self.splitEndedAt < 1.5) {
+        // The switcher read is still stale right after a split closes. Reuse the
+        // column that was on screen so the rail is not rebuilt from zero height.
+        [displayApps addObjectsFromArray:self.lastLayoutApps];
+        NFBDebugLog(@"layout: kept %lu rows across split exit",(unsigned long)displayApps.count);
+    }
     if (self.closingApps.count) {
         CFTimeInterval traceNow = CACurrentMediaTime();
         if (traceNow - self.lastSweepLogAt > 1.0) {
@@ -2253,6 +2263,7 @@ static NSString *NFBFrontmostAppID(void) {
     BOOL usableSplit = isfinite(CGRectGetMaxX(splitA)) && isfinite(CGRectGetMaxY(splitA)) &&
         CGRectGetWidth(splitA) > 0 && CGRectGetHeight(splitA) > 0;
     BOOL splitNow = floatingApp.length > 0 && usableSplit;
+    if (self.splitLayout && !splitNow) self.splitEndedAt = CACurrentMediaTime();
     self.splitLayout = splitNow;
     NSUInteger notifiedCount = self.notifiedCount;
     // The hidden column has nothing to clear when no notification is queued, so
