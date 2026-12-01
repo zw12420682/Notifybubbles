@@ -160,6 +160,7 @@ static void NFBRunHomeSwipeTests(UIWindow *host) {
     NFBTestPhase(manager,pan,1); NFBTestPhase(manager,pan,2);
     NFBCheck(originalCalls==paneOriginal && closeCalls==guardedClose,
         @"visible desktop pane keeps the pull away from the app switcher");
+    pan.fixtureState=UIGestureRecognizerStateBegan;
     pan.fixtureTranslation=CGPointMake(-5.6667,-0.3333); pan.fixtureVelocity=CGPointMake(-68.07,-4.0);
     [manager grabberTongueBeganPulling:tongue withDistance:19.3 andVelocity:4.0 andGesture:pan];
     NFBTestPhase(manager,pan,1); NFBTestPhase(manager,pan,2);
