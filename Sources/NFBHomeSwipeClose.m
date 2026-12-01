@@ -135,15 +135,22 @@ static NFBHomeSwipeSession *NFBHomeSwipeBegin(id manager, id tongue, double dist
         // The hosted desktop pane is not an Open window, so it has no swipe
         // target; still, at home a forwarded pull would raise the switcher over
         // the movie layout. Keep that gesture inert while the pane is on screen.
+        // Do not gate on isShowingHomescreen: while the movie video is frontmost
+        // it reports NO even though the desktop pane is on screen, and that gap is
+        // exactly where repeated pulls raised and stranded the app switcher.
         BOOL desktopPane = NFBDesktopSplitActive() && !NFBMovieDesktopParked();
-        if (state.home && distance > 0 && velocity > 0 &&
+        // Native velocity is signed: a start that begins downward reports a large
+        // negative value even when the pull then turns upward (device sample
+        // distance=9.3 velocity=-360.2). Require only real edge travel.
+        if (distance > 0 &&
             ((visibleSplit && NFBHomeSwipeSplitOnScreen(visibleSplit)) || desktopPane)) {
             NFBHomeSwipeSession *guard = [NFBHomeSwipeSession new];
             guard.guardOnly = YES; guard.tongue = tongue; guard.recognizer = recognizer;
             guard.operationEpoch = NFBSplitCoordinator.shared.operationEpoch;
             guard.configuration = NFBHomeSwipeConfiguration;
-            NFBDebugLog(@"home-swipe: guarded %@ pull distance=%.1f velocity=%.1f",
-                visibleSplit ? @"visible split" : @"desktop pane", distance, velocity);
+            NFBDebugLog(@"home-swipe: guarded %@ pull distance=%.1f velocity=%.1f translation=%@",
+                visibleSplit ? @"visible split" : @"desktop pane", distance, velocity,
+                NSStringFromCGPoint(translation));
             return guard;
         }
         return nil;

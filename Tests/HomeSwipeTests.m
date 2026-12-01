@@ -149,15 +149,21 @@ static void NFBRunHomeSwipeTests(UIWindow *host) {
     target.frame=CGRectMake(0,0,200,300);
     fixtureState.home=NO;
     NFBCheck(closeCalls==guardedClose,@"guard never closes by itself");
-    // Hosted desktop pane: no Open target, but the pull must stay inert at home.
-    currentTarget=nil; fixtureState.home=YES; fixtureDesktopActive=YES; fixtureDesktopParked=NO;
+    // Hosted desktop pane: no Open target. The video can be frontmost (home=NO)
+    // while the pane is visible, so the guard must not depend on home state.
+    currentTarget=nil; fixtureState.home=NO; fixtureDesktopActive=YES; fixtureDesktopParked=NO;
     NSUInteger paneOriginal=originalCalls;
     pan.fixtureState=UIGestureRecognizerStateBegan;
-    pan.fixtureTranslation=CGPointMake(-5.6667,-0.3333); pan.fixtureVelocity=CGPointMake(-68.07,-4.0);
-    [manager grabberTongueBeganPulling:tongue withDistance:19.3 andVelocity:4.0 andGesture:pan];
+    // Device sample: downward start (velocity -360.2) that turned upward.
+    pan.fixtureTranslation=CGPointMake(-1,6); pan.fixtureVelocity=CGPointMake(-60.04,360.23);
+    [manager grabberTongueBeganPulling:tongue withDistance:9.3 andVelocity:-360.2 andGesture:pan];
     NFBTestPhase(manager,pan,1); NFBTestPhase(manager,pan,2);
     NFBCheck(originalCalls==paneOriginal && closeCalls==guardedClose,
         @"visible desktop pane keeps the pull away from the app switcher");
+    pan.fixtureTranslation=CGPointMake(-5.6667,-0.3333); pan.fixtureVelocity=CGPointMake(-68.07,-4.0);
+    [manager grabberTongueBeganPulling:tongue withDistance:19.3 andVelocity:4.0 andGesture:pan];
+    NFBTestPhase(manager,pan,1); NFBTestPhase(manager,pan,2);
+    NFBCheck(originalCalls==paneOriginal,@"upward-start pane pull is guarded too");
     fixtureDesktopParked=YES;
     [manager grabberTongueBeganPulling:tongue withDistance:19.3 andVelocity:4.0 andGesture:pan];
     NFBTestPhase(manager,pan,1); NFBTestPhase(manager,pan,2);
