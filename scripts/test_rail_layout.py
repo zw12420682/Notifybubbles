@@ -70,7 +70,7 @@ if "invalidateRestoredRailMetricForSize" not in manager:
     problems.append("a restored metric must be dropped when the screen width changes")
 
 # 4. The top slot exists in both modes; in a split it is the desktop action.
-if "CGRect desktopActionFrame = (splitNow && actionTarget) ? plan.toggle : CGRectNull;" not in manager:
+if "CGRect desktopActionFrame = (splitNow && actionTarget && !self.splitCornerHidden) ? plan.toggle : CGRectNull;" not in manager:
     problems.append("split desktop action must use the plan's top slot")
 if "if (toggleSlot)" in plan or "bool toggleSlot = !split" in plan:
     problems.append("the top slot must be allocated in split mode too")

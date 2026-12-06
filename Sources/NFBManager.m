@@ -390,6 +390,9 @@ static double NFBNumber(NSString *key, double fallback) {
 @property(nonatomic) CGRect observedSplitFrame;
 @property(nonatomic) CGRect lastSplitFrame;
 @property(nonatomic) BOOL splitRailActive;
+// The desktop button is a sibling of the column, so it used to stay on screen
+// after a split pane is dragged away from the bottom-left corner.
+@property(nonatomic) BOOL splitCornerHidden;
 // Last genuine split column geometry. The fullscreen column reuses both so its
 // icons keep the split size and top edge even after the split is gone.
 @property(nonatomic) CGFloat splitRailDiameter;
@@ -1230,6 +1233,7 @@ static NSString *NFBFrontmostAppID(void) {
     // Half hidden (collapsed fullscreen column): the control shares the rows'
     // shift and alpha, so the whole column reads as one state.
     BOOL fade = NFBToggleShouldFade(self.desktopActionParked, self.desktopActionHalfHidden);
+    if (self.splitCornerHidden) visible = NO;
     CGFloat targetAlpha = visible ? (fade ? 0.5 : 1) : 0;
     // On screen (or parked with a visible half) is enough: no desktop target needed.
     button.userInteractionEnabled = NFBToggleIsInteractive(self.enabled, visible, NO);
@@ -2457,7 +2461,11 @@ static NSString *NFBFrontmostAppID(void) {
     // Both modes own the same top slot; the house button shows while a desktop
     // target exists, otherwise the collapse control covers it. The slot rect is
     // no longer zero in a split, which used to make the button disappear.
-    CGRect desktopActionFrame = (splitNow && actionTarget) ? plan.toggle : CGRectNull;
+    // A split parked away from the corner shows Open's own edge entry instead of
+    // our column; the desktop button must follow the same rule or two entry
+    // points appear at once.
+    self.splitCornerHidden = splitNow && hideForPosition;
+    CGRect desktopActionFrame = (splitNow && actionTarget && !self.splitCornerHidden) ? plan.toggle : CGRectNull;
     CGRect toggleFrame = (plan.toggleVisible && !splitNow) ? plan.toggle : CGRectNull;
     // The collapse control is a root-view sibling, not a rail child, so the plan's
     // shift for the rail has to be applied to it here: same shift as the rows, so
