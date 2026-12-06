@@ -212,6 +212,9 @@ static double NFBNumber(NSString *key, double fallback) {
 @property(nonatomic, strong) UISwipeGestureRecognizer *backgroundUnfoldSwipe;
 @property(nonatomic, strong) NFBBubble *railStowHandle;
 @property(nonatomic) BOOL railFullyStowed, railWasExpandedBeforeStow;
+// Entering the movie layout must expose the upper-close control again; staying
+// fully stowed would leave the landscape window with no way to close it.
+@property(nonatomic) BOOL wasMovieLayout;
 @property(nonatomic) CGFloat railStowCenterY;
 - (void)enterRailStow;
 - (BOOL)railStowEligible;
@@ -1933,6 +1936,18 @@ static NSString *NFBFrontmostAppID(void) {
     NFBSplitCoordinator *splitCore=NFBSplitCoordinator.shared;
     [splitCore reconcile];
     BOOL movieActive=splitCore.movieActive;
+    if (movieActive != self.wasMovieLayout) {
+        self.wasMovieLayout = movieActive;
+        if (movieActive && self.railFullyStowed && self.enabled && ![self isLocked]) {
+            self.railFullyStowed=NO;
+            self.edgeExpanded=self.railWasExpandedBeforeStow;
+            self.lastInteractionAt=CACurrentMediaTime();
+            self.window.rootViewController.view.hidden=NO;
+            self.desktopActionButton.hidden=NO;
+            self.railStowHandle.hidden=YES;
+            NFBDebugLog(@"stow: restored for movie layout");
+        }
+    }
     // A dismissed app (long-press exit or one-click clear) is only marked
     // "dismissed" so its bubble doesn't instantly reappear while the process is
     // still being torn down — iOS keeps a stale switcher card for a killed app,
