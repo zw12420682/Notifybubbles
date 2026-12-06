@@ -1939,13 +1939,8 @@ static NSString *NFBFrontmostAppID(void) {
     if (movieActive != self.wasMovieLayout) {
         self.wasMovieLayout = movieActive;
         if (movieActive && self.railFullyStowed && self.enabled && ![self isLocked]) {
-            self.railFullyStowed=NO;
-            self.edgeExpanded=self.railWasExpandedBeforeStow;
-            self.lastInteractionAt=CACurrentMediaTime();
-            self.window.rootViewController.view.hidden=NO;
-            self.desktopActionButton.hidden=NO;
-            self.railStowHandle.hidden=YES;
             NFBDebugLog(@"stow: restored for movie layout");
+            [self restoreStowedRail];
         }
     }
     // A dismissed app (long-press exit or one-click clear) is only marked
