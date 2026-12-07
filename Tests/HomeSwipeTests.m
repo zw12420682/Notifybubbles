@@ -273,3 +273,5 @@ static void NFBRunHomeSwipeTests(UIWindow *host) {
 int main(int argc,char **argv) {
     @autoreleasepool { return UIApplicationMain(argc,argv,nil,NSStringFromClass(NFBHomeSwipeTestApp.class)); }
 }
+
+// Retest both swipe regressions with full desktop coverage.
