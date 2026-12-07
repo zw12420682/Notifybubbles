@@ -123,41 +123,29 @@ static NFBHomeSwipeSession *NFBHomeSwipeBegin(id manager, id tongue, double dist
     if (recognizer.state != UIGestureRecognizerStateBegan || !recognizer.view) return nil;
     CGPoint translation = [recognizer translationInView:recognizer.view];
     CGPoint speed = [recognizer velocityInView:recognizer.view];
-    if (!NFBHomeSwipeCanCapture(translation.x, translation.y, speed.x, speed.y, distance, velocity)) {
+    NFBInvalidateWindowState();
+    UIView *target=NFBHomeSwipeCloseWindow();
+    BOOL desktopOnly=!target && NFBDesktopSplitActive() && !NFBMovieDesktopParked();
+    BOOL capture=NFBHomeSwipeCanCapture(translation.x,translation.y,speed.x,speed.y,distance,velocity);
+    BOOL visibleSplit=!capture && NFBHomeSwipeSplitOnScreen(target);
+    BOOL upwardEvidence=translation.y<0 && speed.y<0 && velocity>0;
+    // Hosted desktop has no App to close: keep the verified bottom stream inert
+    // regardless of its starting direction. With an App, guard rejected upward
+    // starts without broadening the native close or stealing normal horizontal pulls.
+    if (desktopOnly || (visibleSplit && distance>0 && (NFBCurrentWindowState().home || upwardEvidence))) {
+        NFBHomeSwipeSession *guard=[NFBHomeSwipeSession new];
+        guard.guardOnly=YES; guard.tongue=tongue; guard.recognizer=recognizer;
+        NFBDebugLog(@"home-swipe: guarded %@ pull distance=%.1f velocity=%.1f translation=%@",
+            desktopOnly ? @"desktop pane" : @"visible split",distance,velocity,NSStringFromCGPoint(translation));
+        return guard;
+    }
+    if (!capture) {
         NFBStartRejectTrace(tongue,recognizer);
         NFBDebugLog(@"home-swipe: begin rejected translation=%@ velocity=%@ native=%.1f/%.1f",
-            NSStringFromCGPoint(translation), NSStringFromCGPoint(speed), distance, velocity);
-        // Already at home with a proven portrait split: forwarding this stream lets
-        // the system home transaction dismiss that split. Consume it instead and
-        // perform no action; a deliberate second pull still owns the real close.
-        NFBWindowState *state = NFBCurrentWindowState();
-        UIView *visibleSplit = state.home ? NFBHomeSwipeCloseWindow() : nil;
-        // The hosted desktop pane is not an Open window, so it has no swipe
-        // target; still, at home a forwarded pull would raise the switcher over
-        // the movie layout. Keep that gesture inert while the pane is on screen.
-        // Do not gate on isShowingHomescreen: while the movie video is frontmost
-        // it reports NO even though the desktop pane is on screen, and that gap is
-        // exactly where repeated pulls raised and stranded the app switcher.
-        BOOL desktopPane = NFBDesktopSplitActive() && !NFBMovieDesktopParked();
-        // Native velocity is signed: a start that begins downward reports a large
-        // negative value even when the pull then turns upward (device sample
-        // distance=9.3 velocity=-360.2). Require only real edge travel.
-        if (distance > 0 &&
-            ((visibleSplit && NFBHomeSwipeSplitOnScreen(visibleSplit)) || desktopPane)) {
-            NFBHomeSwipeSession *guard = [NFBHomeSwipeSession new];
-            guard.guardOnly = YES; guard.tongue = tongue; guard.recognizer = recognizer;
-            guard.operationEpoch = NFBSplitCoordinator.shared.operationEpoch;
-            guard.configuration = NFBHomeSwipeConfiguration;
-            NFBDebugLog(@"home-swipe: guarded %@ pull distance=%.1f velocity=%.1f translation=%@",
-                visibleSplit ? @"visible split" : @"desktop pane", distance, velocity,
-                NSStringFromCGPoint(translation));
-            return guard;
-        }
+            NSStringFromCGPoint(translation),NSStringFromCGPoint(speed),distance,velocity);
         return nil;
     }
-    NFBInvalidateWindowState();
-    UIView *target = NFBHomeSwipeCloseWindow();
-    if (!target) return nil; // No proven native orange action: leave system alone.
+    if (!target) return nil;
     NFBHomeSwipeSession *session = [NFBHomeSwipeSession new];
     session.tongue = tongue; session.recognizer = recognizer;
     session.target = target; session.parent = target.superview; session.host = target.window;
@@ -190,7 +178,7 @@ static void NFBHomeSwipePull(id manager, SEL command, id tongue, double distance
         @catch (NSException *error) { NFBErrorLog(@"home-swipe: begin %@", error); }
         objc_setAssociatedObject(manager, &NFBHomeSwipeSessionKey, session, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
-    if (session && session.guardOnly) {
+    if (session && session.tongue == tongue && session.guardOnly) {
         if (phase < 2) return;
         if (!session.finished) {
             session.finished = YES;

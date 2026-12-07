@@ -149,6 +149,14 @@ static void NFBRunHomeSwipeTests(UIWindow *host) {
     target.frame=CGRectMake(0,0,200,300);
     fixtureState.home=NO;
     NFBCheck(closeCalls==guardedClose,@"guard never closes by itself");
+    // Device trace: Safari above an ordinary full-screen app, rejected diagonal start.
+    currentTarget=target; fixtureState.home=NO;
+    NSUInteger fullscreenOriginal=originalCalls;
+    pan.fixtureState=UIGestureRecognizerStateBegan;
+    pan.fixtureTranslation=CGPointMake(12,-1.3333); pan.fixtureVelocity=CGPointMake(239.94,-26.66);
+    [manager grabberTongueBeganPulling:tongue withDistance:17.7 andVelocity:26.7 andGesture:pan];
+    NFBTestPhase(manager,pan,1); NFBTestPhase(manager,pan,2);
+    NFBCheck(originalCalls==fullscreenOriginal && closeCalls==guardedClose,@"rejected upward start cannot send full-screen A home");
     // Hosted desktop pane: no Open target. The video can be frontmost (home=NO)
     // while the pane is visible, so the guard must not depend on home state.
     currentTarget=nil; fixtureState.home=NO; fixtureDesktopActive=YES; fixtureDesktopParked=NO;
@@ -165,7 +173,15 @@ static void NFBRunHomeSwipeTests(UIWindow *host) {
     [manager grabberTongueBeganPulling:tongue withDistance:19.3 andVelocity:4.0 andGesture:pan];
     NFBTestPhase(manager,pan,1); NFBTestPhase(manager,pan,2);
     NFBCheck(originalCalls==paneOriginal,@"upward-start pane pull is guarded too");
+    NFBTestPhase(manager,pan,0); NFBTestPhase(manager,pan,1); NFBTestPhase(manager,pan,2);
+    NFBCheck(originalCalls==paneOriginal && closeCalls==guardedClose,@"clean upward start cannot raise switcher over visible desktop");
+    pan.fixtureState=UIGestureRecognizerStateBegan;
+    pan.fixtureTranslation=CGPointZero; pan.fixtureVelocity=CGPointZero;
+    [manager grabberTongueBeganPulling:tongue withDistance:0 andVelocity:0 andGesture:pan];
+    NFBTestPhase(manager,pan,2);
+    NFBCheck(originalCalls==paneOriginal && closeCalls==guardedClose,@"desktop guard covers zero travel too");
     fixtureDesktopParked=YES;
+    pan.fixtureState=UIGestureRecognizerStateBegan;
     [manager grabberTongueBeganPulling:tongue withDistance:19.3 andVelocity:4.0 andGesture:pan];
     NFBTestPhase(manager,pan,1); NFBTestPhase(manager,pan,2);
     NFBCheck(originalCalls==paneOriginal+3,@"parked desktop restores the native switcher gesture");
