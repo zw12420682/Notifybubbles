@@ -76,7 +76,19 @@
 			<key>label</key>
 			<string>分屏与常用 App</string>
 			<key>footerText</key>
-			<string>横屏展开窗口出现时自动使用横屏布局，房子显示红色；仅识别窗口方向，不识别视频内容。Open 小窗大小与位置仍由 Open 管理。切换关闭功能仅关闭上一个展开的竖屏窗口，不终止后台；横屏、小窗和状态不明的窗口保留。</string>
+			<string>横屏展开窗口出现时自动使用横屏布局，房子显示红色；仅识别窗口方向，不识别视频内容。系统比例开启时，竖屏 App 使用手机原生宽高比，默认以 70% 大小在左下角打开；关闭则保留 Open 原比例与默认大小。建议切换后重新打开分屏窗口。手动缩放与小窗仍由 Open 管理。切换关闭功能仅关闭上一个展开的竖屏窗口，不终止后台；横屏、小窗和状态不明的窗口保留。</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>label</key>
+			<string>系统比例</string>
+			<key>key</key>
+			<string>SystemPortraitRatio</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>local.notifybubbles</string>
 		</dict>
 		<dict>
 			<key>cell</key>

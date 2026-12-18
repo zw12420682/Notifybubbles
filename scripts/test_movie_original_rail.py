@@ -3,7 +3,7 @@ r=Path(__file__).resolve().parents[1]
 m=(r/'Sources/NFBManager.m').read_text()
 w=(r/'Sources/NFBWindowControls.m').read_text()
 assert 'movieFit' not in m and 'CGFloat movieSide' not in m
-assert 'BOOL hideForPosition = floatingApp.length && !atBottomLeft;' in m
+assert 'BOOL hideForPosition = NO;' in m
 assert 'plan.favoritesVisible =' not in m
 assert 'NFBRailPlan plan = NFBPlanRail(' in m
 assert 'movieDoubleTap' not in m

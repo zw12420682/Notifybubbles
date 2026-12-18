@@ -1,6 +1,7 @@
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 #import "NFBHomeSwipeClose.h"
+#import "NFBSystemRatio.h"
 #import "NFBWindowState.h"
 #import "NFBSplitCoordinator.h"
 #import "NFBWindowControls.h"
@@ -102,6 +103,33 @@ static void NFBTestPhase(SBFluidSwitcherGestureManager *m, NFBHomeSwipeTestPan *
         default:[m grabberTongueCanceledPulling:t withDistance:100 andVelocity:700 andGesture:pan];break;
     }
 }
+void NFBResetSplitPlacement(void) {}
+@interface FloatingAppWindow : UIView
+@property(nonatomic) NSInteger sceneOrientation,containerOrientation;
+@property(nonatomic) BOOL miniWindowModeEnabled;
+- (CGRect)fixedVirtualSceneFrame;
+@end
+@implementation FloatingAppWindow
+- (CGRect)fixedVirtualSceneFrame { return CGRectMake(0,0,390,390*16.0/9.0); }
+@end
+static void NFBRunSystemRatioTests(void) {
+    FloatingAppWindow *window=[FloatingAppWindow new];
+    window.sceneOrientation=1; window.containerOrientation=1;
+    CGRect original=[window fixedVirtualSceneFrame];
+    NFBConfigureSystemRatio(YES,YES);
+    CGRect system=[window fixedVirtualSceneFrame];
+    CGSize screen=UIScreen.mainScreen.bounds.size;
+    NFBCheck(fabs(system.size.width-MIN(screen.width,screen.height))<0.01 &&
+        fabs(system.size.height-MAX(screen.width,screen.height))<0.01,@"native device scene ratio rather than stretched content");
+    NFBCheck(fabs(NFBDefaultPortraitScale()-0.70)<0.001,@"system ratio default scale 70 percent");
+    window.miniWindowModeEnabled=YES;
+    NFBCheck(CGRectEqualToRect([window fixedVirtualSceneFrame],original),@"mini original scene preserved");
+    window.miniWindowModeEnabled=NO; window.sceneOrientation=3;
+    NFBCheck(CGRectEqualToRect([window fixedVirtualSceneFrame],original),@"landscape original scene preserved");
+    window.sceneOrientation=1; NFBConfigureSystemRatio(YES,NO);
+    NFBCheck(CGRectEqualToRect([window fixedVirtualSceneFrame],original) && fabs(NFBDefaultPortraitScale()-0.86)<0.001,
+        @"switch off restores original ratio and scale");
+}
 static void NFBRunHomeSwipeTests(UIWindow *host) {
     NFBInstallHomeSwipeClose(); NFBCheck(hookCount==4,@"install complete quartet");
     NFBInstallHomeSwipeClose(); NFBCheck(hookCount==4,@"idempotent install");
@@ -198,7 +226,7 @@ static void NFBRunHomeSwipeTests(UIWindow *host) {
     self.window.rootViewController=[UIViewController new]; [self.window makeKeyAndVisible];
     dispatch_async(dispatch_get_main_queue(), ^{
         NSString *result=@"PASS";
-        @try { NFBRunHomeSwipeTests(self.window); }
+        @try { NFBRunHomeSwipeTests(self.window); NFBRunSystemRatioTests(); }
         @catch(NSException *error) { result=error.description; }
         NSString *folder=[NSHomeDirectory() stringByAppendingPathComponent:@"Documents"];
         [NSFileManager.defaultManager createDirectoryAtPath:folder withIntermediateDirectories:YES attributes:nil error:nil];

@@ -96,7 +96,9 @@ static inline NFBRailPlan NFBPlanRail(double screenWidth, double screenHeight,
     bool reusedColumn = !split;
     if (split && usableSplit) {
         double room = screenWidth - CGRectGetMaxX(splitFrame) - splitGap - screenMargin;
-        if (isfinite(room)) diameter = fmin(diameter, fmax(1, room - 14));
+        // If no usable outside strip remains, keep a usable rail clamped inside
+        // the screen rather than collapsing icons to 1pt while moving the pane.
+        if (isfinite(room) && room >= 30) diameter = fmin(diameter, fmax(16, room - 14));
     }
     diameter = fmax(1, diameter);
     double side = diameter + 14;

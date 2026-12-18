@@ -56,7 +56,7 @@ assert {item["key"] for item in prefs["items"] if "key" in item}=={
     "Enabled","ShowOnHome","ShowInApps",
     "ClosePreviousSplit","HideInScreenshots",
     "DebugLogging","HotspotAutoClose","HotspotIdleMinutes",
-    "SplitPlacementWindow","KeyboardRecheckDelay"}
+    "SplitPlacementWindow","KeyboardRecheckDelay","SystemPortraitRatio"}
 print("PASS: package identity, versions, preference keys and SpringBoard-only injection")
 print("PASS: scheme-aware control fragments: "+", ".join("control."+s+" -> "+a for s,a in SCHEMES.items())+" (default "+DEFAULT_SCHEME+")")
 

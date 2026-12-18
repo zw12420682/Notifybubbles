@@ -1,4 +1,5 @@
 #import "NFBWindowControls.h"
+#import "NFBSystemRatio.h"
 #import "NFBSplitCoordinator.h"
 #import "NFBSplitLayout.h"
 #import "NFBMovieGeometryPolicy.h"
@@ -36,9 +37,10 @@ static id currentWindow(void) {
 }
 static UIView *attachmentWindow(void);
 static CGRect NFBMovieStandardPane(CGRect area) {
-    CGFloat height=NFBMoviePaneHeight(area.size.width,area.size.height);
+    CGFloat scale=NFBDefaultPortraitScale();
+    CGFloat height=scale<0.8 ? area.size.height*scale : NFBMoviePaneHeight(area.size.width,area.size.height);
     return CGRectMake(CGRectGetMinX(area),CGRectGetMaxY(area)-height,
-        area.size.width*NFBMoviePortraitScale,height);
+        area.size.width*(scale<0.8 ? scale : NFBMoviePortraitScale),height);
 }
 CGRect NFBSplitFrameInView(UIView *root) {
     if (!NSThread.isMainThread || !root.window) return CGRectNull;
@@ -321,8 +323,9 @@ void NFBObserveSplitPlacement(NSString *app) {
                     strcmp([syncSig getArgumentTypeAtIndex:2], @encode(BOOL)) == 0;
                 // Idempotent: only ask for the scale when it differs, so a retry
                 // does not restart TrollOpen's own resize animation.
-                BOOL alreadyScaled = fabs(visualScale(window) - 0.86) < 0.005;
-                if (!alreadyScaled) ((void (*)(id, SEL, double))objc_msgSend)(window, scale, 0.86);
+                CGFloat desiredScale=NFBDefaultPortraitScale();
+                BOOL alreadyScaled = fabs(visualScale(window) - desiredScale) < 0.005;
+                if (!alreadyScaled) ((void (*)(id, SEL, double))objc_msgSend)(window, scale, desiredScale);
                 if (canSync) ((void (*)(id, SEL, BOOL))objc_msgSend)(window, sync, YES);
                 [window setNeedsLayout]; [window layoutIfNeeded];
                 UIView *parent = window.superview;
@@ -783,9 +786,9 @@ BOOL NFBApplyMovieObservation(BOOL enabled, NFBOpenWindowObservation *observatio
                 if (movieDesktopAnchor.superview != parent) [parent addSubview:movieDesktopAnchor];
                 movieDesktopAnchor.frame = lower;
             }
-            // Keep the desktop anchor stable. Only video fitting follows the
-            // live lower app while Open is adapting it for the keyboard.
-            if (NFBKeyboardVisible() && moviePortrait.window) {
+            // Keep desktop anchor stable, but fit video above the ACTUAL lower
+            // pane after manual moves/resizes, not only during keyboard updates.
+            if (moviePortrait.window) {
                 CGRect keyboardLower=[moviePortrait convertRect:moviePortrait.bounds toView:parent];
                 if (NFBMovieValidLower(keyboardLower,area)) lower=keyboardLower;
             }

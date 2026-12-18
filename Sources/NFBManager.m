@@ -20,6 +20,7 @@
 #import "NFBSwitcher.h"
 #import "NFBTrollOpen.h"
 #import "NFBWindowControls.h"
+#import "NFBSystemRatio.h"
 #import "NFBSplitCoordinator.h"
 #import "NFBOpenEdge.h"
 #import "NFBNotificationPolicy.h"
@@ -566,6 +567,7 @@ static const CFTimeInterval kTickReconcileInterval = 2.0;
     if (self.enabled != nextEnabled) { ++self.exitEpoch; ++self.presentationEpoch; }
     self.enabled = nextEnabled;
     NFBConfigureHomeSwipeClose(self.enabled);
+    NFBConfigureSystemRatio(self.enabled, NFBPreference(@"SystemPortraitRatio", YES));
     NFBConfigureDebugLogging(NFBPreference(@"DebugLogging", NO));
     self.closePreviousSplit = NFBPreference(@"ClosePreviousSplit", YES);
     self.hideInScreenshots = NFBPreference(@"HideInScreenshots", NO);
@@ -2222,13 +2224,9 @@ static NSString *NFBFrontmostAppID(void) {
         splitFrame = self.lastSplitFrame;
     }
     BOOL attached = floatingApp.length && !CGRectIsNull(splitFrame) && !CGRectIsEmpty(splitFrame);
-    // Position gates both our presentation and Open's edge suppression.
-    BOOL validSplit = !CGRectIsNull(splitFrame) && !CGRectIsEmpty(splitFrame);
-    const CGFloat cornerTolerance = 4.0;
-    BOOL atBottomLeft = validSplit &&
-        fabs(CGRectGetMinX(splitFrame) - CGRectGetMinX(bounds)) <= cornerTolerance &&
-        fabs(CGRectGetMaxY(splitFrame) - CGRectGetMaxY(bounds)) <= cornerTolerance;
-    BOOL hideForPosition = floatingApp.length && !atBottomLeft;
+    // Moving an expanded split away from bottom-left must not hide its rail.
+    // Lock, keyboard, master visibility and explicit stow gates remain separate.
+    BOOL hideForPosition = NO;
     root.userInteractionEnabled = !hideForPosition;
     CGFloat visibility = hideForPosition ? 0 : 1;
     if (root.alpha != visibility) {

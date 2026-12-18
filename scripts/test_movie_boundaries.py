@@ -12,5 +12,5 @@ assert 'basis.a /= sx' in s
 assert 'CGFloat videoBand =' not in s
 assert 'CGRect lower=NFBMovieStandardPane(area);' in s
 assert 'NFBMovieLowerFrameInView(root)' not in m
-assert 'BOOL hideForPosition = floatingApp.length && !atBottomLeft;' in m
+assert 'BOOL hideForPosition = NO;' in m
 print('PASS: video aspect-fit above unchanged portrait; desktop fallback; original rail position gate')
