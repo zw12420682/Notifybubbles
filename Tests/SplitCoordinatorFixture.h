@@ -20,6 +20,7 @@
 - (BOOL)desktopActive { return self.desktop; }
 - (NSUInteger)desktopSessionIdentifier { return self.desktop?1:0; }
 @end
+id<NFBSplitBackend> NFBCreateOpenSplitBackend(void) { return [NFBLiteBackendFixture new]; }
 @interface NFBLiteCoreFixture : NFBSplitCoordinator
 @property(nonatomic,strong) NSMutableArray *pending;
 @end
