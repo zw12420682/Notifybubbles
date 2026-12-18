@@ -65,10 +65,10 @@ static BOOL openAccepted=YES;
 static NSString *submittedBundle;
 BOOL NFBOpenTrollApp(NSString *bundle) { submittedBundle=bundle; return openAccepted; }
 // A small fixture models a floating app sharing the desktop's native window.
-@interface DesktopMovieFloatingFixture : UIView @end
-@implementation DesktopMovieFloatingFixture @end
-static BOOL movieFixtureEnabled;
-Class NFBTrollFloatingWindowClass(void) { return movieFixtureEnabled ? DesktopMovieFloatingFixture.class : Nil; }
+@interface DesktopOpenFloatingFixture : UIView @end
+@implementation DesktopOpenFloatingFixture @end
+static BOOL openFixtureEnabled;
+Class NFBTrollFloatingWindowClass(void) { return openFixtureEnabled ? DesktopOpenFloatingFixture.class : Nil; }
 BOOL NFBSplitTrollFrontmostApp(void) { submittedBundle=@"frontmost"; return openAccepted; }
 // Reproduce the device log: the private wrapper stops hit testing at itself.
 @interface _SBRootFolderLayoutWrapperView : UIView @end
@@ -146,7 +146,6 @@ extern UIView *NFBDesktopSplitHitTest(UIWindow *, CGPoint, UIEvent *, BOOL *);
 }
 @end
 #import "SplitCoordinatorFixture.h"
-#import "WindowLeaseFixture.h"
 @interface TestDelegate : UIResponder <UIApplicationDelegate>
 @property(nonatomic,strong) UIWindow *window;
 @property(nonatomic,strong) UIWindow *appWindow;
@@ -166,7 +165,6 @@ extern UIView *NFBDesktopSplitHitTest(UIWindow *, CGPoint, UIEvent *, BOOL *);
     NSString *result=@"PASS";
     @try {
         RunSplitCoordinatorTests();
-        RunWindowLeaseTests();
         UIScrollView *railFixture=[[UIScrollView alloc] initWithFrame:CGRectMake(0,0,62,120)];
         railFixture.contentSize=CGSizeMake(62,300);
         CABasicAnimation *oldScroll=[CABasicAnimation animationWithKeyPath:@"bounds"];
@@ -279,64 +277,22 @@ extern UIView *NFBDesktopSplitHitTest(UIWindow *, CGPoint, UIEvent *, BOOL *);
         [emptyWrapper removeFromSuperview];
         [wrapper addSubview:disabledContainer];
         Check([desktop.window hitTest:CGPointMake(1,1) withEvent:nil]==nil,@"outside panel passes through");
-        movieFixtureEnabled=YES;
-        UIView *movie=[[DesktopMovieFloatingFixture alloc] initWithFrame:CGRectMake(0,0,80,20)];
-        UIView *movieControl=[[UIView alloc] initWithFrame:movie.bounds];
-        [movie addSubview:movieControl]; [desktop.window addSubview:movie];
-        Check([desktop.window hitTest:CGPointMake(1,1) withEvent:nil]==movieControl,
-            @"movie controls remain touchable outside desktop pane in same native window");
-        movie.hidden=YES;
-        Check([desktop.window hitTest:CGPointMake(1,1) withEvent:nil]==nil,@"hidden movie is not touchable");
-        [movie removeFromSuperview]; movieFixtureEnabled=NO;
+        openFixtureEnabled=YES;
+        UIView *floating=[[DesktopOpenFloatingFixture alloc] initWithFrame:CGRectMake(0,0,80,20)];
+        UIView *openControl=[[UIView alloc] initWithFrame:floating.bounds];
+        [floating addSubview:openControl]; [desktop.window addSubview:floating];
+        Check([desktop.window hitTest:CGPointMake(1,1) withEvent:nil]==openControl,
+            @"Open controls remain touchable outside desktop pane in same native window");
+        floating.hidden=YES;
+        Check([desktop.window hitTest:CGPointMake(1,1) withEvent:nil]==nil,@"hidden Open window is not touchable");
+        [floating removeFromSuperview]; openFixtureEnabled=NO;
         Check([desktop.window hitTest:CGPointMake(1,1) withEvent:nil]==nil,@"empty space still passes through");
         Check(desktop.window.isKeyWindow,@"touch activation gives native desktop focus");
-        NSUInteger retainedSession=NFBDesktopSessionIdentifier();
-        UIView *retainedParent=desktop.superview;
-        CGFloat hostedLevel=nativeWindow.windowLevel;
-        for (NSUInteger cycle=0;cycle<3;++cycle) {
-            NFBSetMovieDesktopParked(retainedSession,YES);
-            Check(NFBMovieDesktopParked() && NFBDesktopSplitActive(),@"park keeps movie desktop session alive");
-            Check(nativeWindow.windowLevel==nativeLevel,@"park returns home to native stacking level");
-            Check(panel.hidden && !panel.userInteractionEnabled,@"park hides only desktop panel");
-            Check([nativeWindow hitTest:point withEvent:nil]==nil,@"parked desktop cannot eat lower app touches");
-            Check(!nativeWindow.isKeyWindow,@"parked desktop releases native focus");
-            NFBUpdateDesktopSplit(YES);
-            Check(NFBDesktopSessionIdentifier()==retainedSession && desktop.superview==retainedParent,
-                @"park safety tick does not close or re-transplant desktop");
-            NFBSetMovieDesktopParked(retainedSession+1,NO);
-            Check(NFBMovieDesktopParked(),@"stale session cannot resume parked desktop");
-            desktop.hidden=YES; desktop.alpha=0;
-            NFBSetMovieDesktopParked(retainedSession,NO);
-            Check(!desktop.hidden && desktop.alpha==1,@"resume shows same hosted desktop content, not wallpaper only");
-            desktop.hidden=YES; NFBUpdateDesktopSplit(YES);
-            Check(!desktop.hidden,@"visible movie session repairs subsequent root hiding");
-            Check(nativeWindow.windowLevel==hostedLevel,@"resume restores the hosted stacking level");
-            Check(!NFBMovieDesktopParked() && !panel.hidden && panel.userInteractionEnabled,
-                @"resume restores same desktop without opening animation");
-            Check(NFBDesktopSessionIdentifier()==retainedSession && desktop.superview==retainedParent,
-                @"repeated resume keeps same desktop and session identity");
-            Check([nativeWindow hitTest:point withEvent:nil]==touch,@"resumed desktop is natively interactive");
-            Check(!nativeWindow.isKeyWindow,@"resume does not steal key-window focus");
-        }
-        UIWindow *separateHost=[[UIWindow alloc] initWithFrame:nativeWindow.bounds];
-        separateHost.windowLevel=30; separateHost.hidden=NO;
-        NFBUpdateMovieDesktopTouchHosts(@[separateHost]);
-        Check(separateHost.windowLevel>nativeWindow.windowLevel,@"movie host above elevated desktop");
-        NFBUpdateMovieDesktopTouchHosts(@[]);
-        Check(separateHost.windowLevel==30,@"movie host original level restored");
-        NFBUpdateMovieDesktopTouchHosts(@[separateHost]);
-        separateHost.windowLevel=1500;
-        NFBUpdateMovieDesktopTouchHosts(@[]);
-        Check(separateHost.windowLevel==1500,@"new external host level is not overwritten");
-        separateHost.windowLevel=30;
-        NFBUpdateMovieDesktopTouchHosts(@[separateHost]);
         // Reattach only after all touch checks to verify session teardown also
         // stops filtering a folder that remains inside the native desktop.
         [desktop addSubview:folderContainer];
         Check(NFBDesktopSuppressFolderTracking(folderContainer.layer,trackingKey),@"tracking filter active immediately before session teardown");
         NFBCloseDesktopSplit(); NFBCloseDesktopSplit();
-        Check(separateHost.windowLevel==30,@"desktop close restores borrowed movie host level");
-        separateHost.hidden=YES;
         Check(!NFBDesktopSuppressFolderTracking(folderContainer.layer,trackingKey),@"ordinary home screen tracking resumes after session closes");
         [folderContainer removeFromSuperview];
         Check(self.appWindow.isKeyWindow,@"desktop close restores previous app key window");
@@ -362,20 +318,6 @@ extern UIView *NFBDesktopSplitHitTest(UIWindow *, CGPoint, UIEvent *, BOOL *);
         Check(independent.window!=nil,@"desktop keeps independent geometry anchor after original closes");
         NFBUpdateDesktopSplit(YES);
         Check(NFBDesktopSplitActive(),@"desktop survives removal of source app window");
-        NSUInteger houseSession=NFBDesktopSessionIdentifier();
-        UIView *houseParent=desktop.superview;
-        NFBSetMovieDesktopParked(houseSession,YES);
-        DesktopReplaceWindowFixture *lower=[[DesktopReplaceWindowFixture alloc] initWithFrame:anchor.frame];
-        [anchor.superview addSubview:lower];
-        Check(!NFBReplaceMoviePaneWithDesktop(lower,houseSession+1) && lower.closeCalls==0,
-            @"stale movie house action cannot close the lower pane");
-        Check(NFBReplaceMoviePaneWithDesktop(lower,houseSession) && lower.closeCalls==1 && !lower.superview,
-            @"movie house closes only its lower pane with the retained desktop");
-        Check(NFBMovieDesktopParked() && NFBDesktopIndependentAnchor()==independent,
-            @"movie house keeps the original anchor and waits for reconciled absence");
-        NFBSetMovieDesktopParked(houseSession,NO);
-        Check(NFBDesktopSessionIdentifier()==houseSession && desktop.superview==houseParent,
-            @"movie house resumes without re-transplanting the desktop");
         NFBCloseDesktopSplit();
         Check(!independent.superview,@"independent anchor removed on desktop close");
         Check(replace.closeCalls==1,@"desktop close never closes app twice");

@@ -6,10 +6,7 @@ assert 'holdClearedColumnAndRestartClock' not in m
 assert 'clearUnreadKeepingExpanded' not in m
 for line in m.splitlines():
  if 'traceClearView:[NSString stringWithFormat:' in line: assert 'if (NFBDebugLoggingEnabled())' in line
-assert 'BOOL cutoutChanged =' in w
-assert 'if (cutoutChanged)' in w
-assert 'mask.cachedHole=hole' in w
-assert 'CGRectEqualToRect(mask.cachedBounds,black.bounds)' in w
+assert 'NFBMovieCutoutLayer' not in w and 'movieBackdrops' not in w
 assert 'desktop-widget: before-transfer' in h
 assert 'desktop-widget-ancestor:' in h
 assert 'session!=self || self.restoring || self.widgetRefreshCancelled || self.pendingApp.length' in h

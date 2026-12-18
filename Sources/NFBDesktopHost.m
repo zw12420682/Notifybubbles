@@ -2,7 +2,6 @@
 #ifndef NFB_DESKTOP_SIM_TEST
 #import "NFBWidgetDetachTrace.h"
 #endif
-#import "NFBWindowLease.h"
 #import "NFBSplitCoordinator.h"
 #import "NFBDesktopGeometry.h"
 #import "NFBInterfaces.h"
@@ -50,7 +49,6 @@ typedef NS_ENUM(NSUInteger, NFBDesktopMutationPhase) {
 @property(nonatomic,strong) NSHashTable<UIView *> *knownInteractiveViews;
 @property(nonatomic,weak) UIWindow *previousKeyWindow;
 @property(nonatomic) CGFloat originalWindowLevel, originalWindowAlpha, hostedWindowLevel;
-@property(nonatomic) BOOL loweredForMoviePark;
 @property(nonatomic) BOOL originalWindowHidden, originalWindowInteraction, windowMutated;
 @property(nonatomic,strong) UIColor *originalWindowColor;
 @property(nonatomic) BOOL originalWindowOpaque;
@@ -73,7 +71,6 @@ typedef NS_ENUM(NSUInteger, NFBDesktopMutationPhase) {
 @property(nonatomic) CGRect panelFrame;
 @property(nonatomic) BOOL placed;
 @property(nonatomic) BOOL restoring, mutated;
-@property(nonatomic) BOOL movieParked, moviePersistent;
 - (BOOL)place;
 - (void)check;
 - (void)checkBody;
@@ -84,7 +81,6 @@ typedef NS_ENUM(NSUInteger, NFBDesktopMutationPhase) {
 @end
 static NFBDesktopSession *session;
 static NSUInteger desktopSequence;
-static NFBWindowLease *NFBMovieHostLease(void);
 #ifdef NFB_DESKTOP_SIM_TEST
 // Simulator-only one-shot fault injection; never compiled into the tweak.
 static NSUInteger desktopFailurePoint;
@@ -99,49 +95,6 @@ static void NFBDesktopTestCheckpoint(NSUInteger point) {
 #endif
 
 NSUInteger NFBDesktopSessionIdentifier(void) { return session && !session.restoring ? session.identifier : 0; }
-BOOL NFBMovieDesktopParked(void) { return session && !session.restoring && session.movieParked; }
-void NFBSetMovieDesktopParked(NSUInteger identifier, BOOL parked) {
-    if (!NSThread.isMainThread || !session || session.restoring || !identifier || session.identifier!=identifier) return;
-    NFBDesktopSession *active=session;
-    active.moviePersistent=YES;
-    if (active.movieParked==parked) return;
-    active.movieParked=parked;
-    if (parked) {
-        [NFBMovieHostLease() releaseSession:identifier];
-        active.widgetRefreshCancelled=YES;
-        [active finishWidgetRefresh];
-        active.pendingApp=nil;
-        // Hide only our panel, not the shared native home window. Keep its
-        // desktop subtree attached. The existing hit hook returns nil below.
-        [active.panel.layer removeAllAnimations];
-        active.panel.hidden=YES; active.panel.userInteractionEnabled=NO;
-        active.backgroundFrost.hidden=YES;
-        // The home host must not remain above the now-unleased Open windows.
-        active.loweredForMoviePark=active.window.windowLevel==active.hostedWindowLevel;
-        if (active.loweredForMoviePark) active.window.windowLevel=active.originalWindowLevel;
-        if (active.window.isKeyWindow && active.previousKeyWindow && !active.previousKeyWindow.hidden)
-            [active.previousKeyWindow makeKeyWindow];
-    } else {
-        if (active.loweredForMoviePark && active.window.windowLevel==active.originalWindowLevel)
-            active.window.windowLevel=active.hostedWindowLevel;
-        active.loweredForMoviePark=NO;
-        active.backgroundFrost.hidden=NO;
-        // No re-transplant, refresh, focus acquisition or opening animation.
-        [UIView performWithoutAnimation:^{
-            active.panel.transform=CGAffineTransformIdentity; active.panel.alpha=1;
-            if (active.desktop.superview==active.desktopHost) {
-                NFBDebugLog(@"movie-desktop: resume content hidden=%d alpha=%.2f",active.desktop.hidden,active.desktop.alpha);
-                active.desktop.hidden=NO;
-                active.desktop.alpha=1;
-                [active adoptDesktopAppearance];
-            }
-            active.panel.hidden=NO; active.panel.userInteractionEnabled=YES;
-        }];
-    }
-    NFBDebugLog(@"movie-desktop: session=%lu parked=%d",(unsigned long)identifier,parked);
-    NFBDebugLog(@"movie-desktop: host level=%.1f original=%.1f hosted=%.1f key=%d",
-        active.window.windowLevel,active.originalWindowLevel,active.hostedWindowLevel,active.window.isKeyWindow);
-}
 static UIScrollView *NFBDesktopPager(UIView *desktop);
 static void NFBLogWidgetHosts(UIView *view, NSUInteger depth, NSUInteger *budget);
 // Object tracking distinguishes deallocation/detachment from tree scan limits.
@@ -424,7 +377,7 @@ static UIView *NFBDesktopRepairWrapperHit(UIView *hit, UIWindow *window, CGPoint
     }
     return hit;
 }
-// A movie can be a sibling in the SAME native window as the hosted desktop.
+// An Open pane can be a sibling in the SAME native window as the hosted desktop.
 // Returning nil for every point outside the pane skips that sibling entirely.
 // Only offer actual Open floating windows; never expose the original home UI.
 static UIView *NFBDesktopFloatingHit(UIView *view, UIView *panel, Class floatingClass,
@@ -451,60 +404,12 @@ static UIView *NFBDesktopFloatingHit(UIView *view, UIView *panel, Class floating
 // borrowed, only native floating-app descendants may accept touches; its empty
 // full-screen root must not shield the lower desktop. Never return a view from
 // another UIWindow and never synthesize/redispatch UIEvents.
-static NFBWindowLease *NFBMovieHostLease(void) { return NFBSplitCoordinator.shared.windowLease; }
-#ifndef NFB_DESKTOP_SIM_TEST
-static Class movieHostHitClass;
-static UIView *(*originalMovieHostHit)(id, SEL, CGPoint, UIEvent *);
-static UIView *NFBMovieHostHit(id object, SEL selector, CGPoint point, UIEvent *event) {
-    if (session && !session.restoring && [NFBMovieHostLease() ownsHost:object session:session.identifier]) {
-        @try {
-            return [NFBMovieHostLease() nativeHitInHost:object point:point event:event session:session.identifier];
-        } @catch (NSException *error) {
-            NFBErrorLog(@"movie-touch: host hit exception %@", error);
-            return nil;
-        }
-    }
-    return originalMovieHostHit(object, selector, point, event);
-}
-#endif
-void NFBUpdateMovieDesktopTouchHosts(NSArray<UIWindow *> *hosts) {
-    if (!NSThread.isMainThread) return;
-    if (!session || session.restoring) {
-        [NFBMovieHostLease() releaseSession:NFBMovieHostLease().sessionIdentifier]; return;
-    }
-    NSMutableArray<UIWindow *> *eligible=[NSMutableArray array];
-    for (UIWindow *host in hosts) {
-        if (host==session.window) continue;
-#ifndef NFB_DESKTOP_SIM_TEST
-        Class cls=object_getClass(host);
-        if (!movieHostHitClass) {
-            Method method=class_getInstanceMethod(cls,@selector(hitTest:withEvent:));
-            Method base=class_getInstanceMethod(UIWindow.class,@selector(hitTest:withEvent:));
-            if (!method || strcmp(method_getTypeEncoding(method),method_getTypeEncoding(base))) continue;
-            MSHookMessageEx(cls,@selector(hitTest:withEvent:),(IMP)NFBMovieHostHit,(IMP *)&originalMovieHostHit);
-            movieHostHitClass=cls;
-        }
-        if (cls!=movieHostHitClass || !originalMovieHostHit) continue;
-#endif
-        [eligible addObject:host];
-    }
-    [NFBMovieHostLease() updateHosts:eligible desktop:session.window session:session.identifier];
-}
-void NFBPublishMovieTouchWindows(NSArray<UIView *> *windows, NSUInteger desktopSession) {
-    if (!NSThread.isMainThread || !session || session.restoring || session.identifier!=desktopSession) return;
-    [NFBMovieHostLease() publishTouchWindows:windows session:desktopSession];
-}
 // Use the native home window: its controller and scene remain the desktop owners.
 // This helper is also exercised by the simulator window fixture.
 UIView *NFBDesktopSplitHitTest(UIWindow *window, CGPoint point, UIEvent *event, BOOL *handled) {
     NFBDesktopSession *active = session;
     *handled = active && !active.restoring && active.window == window;
     if (!*handled) return nil;
-    if (active.movieParked) {
-        // Shared host may contain Open roots: route those only, never hidden home.
-        Class floatingClass=NFBTrollFloatingWindowClass();
-        return floatingClass ? NFBDesktopFloatingHit(window,active.panel,floatingClass,window,point,event) : nil;
-    }
     CGPoint local = [active.panel convertPoint:point fromView:window];
     if (![active.panel pointInside:local withEvent:event]) {
         Class floatingClass = NFBTrollFloatingWindowClass();
@@ -514,11 +419,11 @@ UIView *NFBDesktopSplitHitTest(UIWindow *window, CGPoint point, UIEvent *event, 
             CFTimeInterval now = CACurrentMediaTime();
             if (now - lastOutsideLog > 0.5) {
                 lastOutsideLog = now;
-                NFBDebugLog(@"movie-touch: outside point=%@ desktopWindow=%p class=%@ level=%.1f key=%d hit=%@ hitWindow=%p panel=%@",
+                NFBDebugLog(@"desktop-touch: outside point=%@ desktopWindow=%p class=%@ level=%.1f key=%d hit=%@ hitWindow=%p panel=%@",
                     NSStringFromCGPoint(point), window, NSStringFromClass(window.class), window.windowLevel,
                     window.isKeyWindow, NSStringFromClass(hit.class), hit.window, NSStringFromCGRect(active.panel.frame));
                 for (UIWindow *candidate in NFBDesktopWindows()) {
-                    NFBDebugLog(@"movie-touch: window=%p class=%@ level=%.1f hidden=%d alpha=%.2f interaction=%d key=%d",
+                    NFBDebugLog(@"desktop-touch: window=%p class=%@ level=%.1f hidden=%d alpha=%.2f interaction=%d key=%d",
                         candidate, NSStringFromClass(candidate.class), candidate.windowLevel, candidate.hidden,
                         candidate.alpha, candidate.userInteractionEnabled, candidate.isKeyWindow);
                 }
@@ -928,7 +833,7 @@ static UIView *NFBSystemWallpaperView(UIWindow *excluding) {
     }
 }
 - (void)activateDesktop {
-    if (self.restoring || self.movieParked) return;
+    if (self.restoring) return;
     [self adoptDesktopInteraction];
     if (!self.window.isKeyWindow) [self.window makeKeyWindow];
 }
@@ -1093,9 +998,7 @@ static UIView *NFBSystemWallpaperView(UIWindow *excluding) {
         NFBWindowState *state=NFBCurrentWindowState();
         if ([state.floatingApp isEqualToString:self.pendingApp] && state.floatingWindow && !state.mini) {
             NFBDebugLog(@"desktop split launch visible: %@",self.pendingApp);
-            if (self.moviePersistent) {
-                NFBSetMovieDesktopParked(self.identifier, YES);
-            } else { NFBCloseDesktopSplit(); return; }
+            NFBCloseDesktopSplit(); return;
         }
         if (self.pendingApp.length && CACurrentMediaTime()>=self.pendingDeadline) {
             NFBErrorLog(@"desktop split launch timed out: %@",self.pendingApp);
@@ -1111,16 +1014,6 @@ static UIView *NFBSystemWallpaperView(UIWindow *excluding) {
     if (self.window.hidden || self.window.alpha < 0.01) {
         NFBDesktopFail(@"系统隐藏了原生桌面窗口，已恢复桌面");
         failurePending = YES; NFBCloseDesktopSplit(); return;
-    }
-    // A parked desktop must not re-enable hidden content or claim interaction.
-    if (self.movieParked) return;
-    if (self.moviePersistent && (self.desktop.hidden || self.desktop.alpha<0.01)) {
-        NFBDebugLog(@"movie-desktop: repair hosted content visibility");
-        [UIView performWithoutAnimation:^{
-            self.desktop.hidden=NO;
-            self.desktop.alpha=1;
-            [self adoptDesktopAppearance];
-        }];
     }
     // Repair native interaction changes without overwriting the original state.
     [self adoptDesktopInteraction];
@@ -1148,7 +1041,6 @@ static void NFBLogHomeReturn(NSString *phase, NSUInteger identifier, UIView *des
     BOOL timing=NFBDebugLoggingEnabled();
     CFAbsoluteTime restoreStart=timing ? CFAbsoluteTimeGetCurrent() : 0;
     if (timing) NFBLogHomeReturn(@"before",self.identifier,self.desktop);
-    [NFBMovieHostLease() releaseSession:self.identifier];
     self.restoring=YES;
     self.mutationPhase=NFBDesktopMutationRestoring;
     self.widgetRefreshCancelled=YES;
@@ -1227,57 +1119,6 @@ static void NFBLogHomeReturn(NSString *phase, NSUInteger identifier, UIView *des
 }
 
 @end
-// Disposable visual layer: no session or window restoration in completion.
-static UIView *desktopReturnCover;
-static NSUInteger desktopReturnToken;
-void NFBUpdateDesktopReturnTransition(BOOL allowed) {
-    if (!NSThread.isMainThread || allowed) return;
-    desktopReturnToken++;
-    [desktopReturnCover.layer removeAllAnimations];
-    [desktopReturnCover removeFromSuperview]; desktopReturnCover=nil;
-}
-void NFBCloseMovieDesktopWithTransition(NSUInteger identifier) {
-    if (!NSThread.isMainThread || !session || session.identifier!=identifier || session.restoring) return;
-    NFBUpdateDesktopReturnTransition(NO);
-    NFBDesktopSession *closing=session;
-    UIWindow *window=closing.window;
-    UIView *picture=nil;
-    CGRect start=CGRectZero;
-    CGFloat radius=closing.panel.layer.cornerRadius;
-    BOOL animate=NFBDesktopAnimationsEnabled() && !NFBDesktopLocked() &&
-        NFBCurrentWindowState().home && !closing.pendingApp.length;
-    if (animate) @try {
-        start=[closing.panel convertRect:closing.panel.bounds toView:window];
-        picture=[closing.panel snapshotViewAfterScreenUpdates:NO];
-    } @catch (NSException *error) { NFBErrorLog(@"desktop-return: snapshot failed %@",error); }
-    // State restoration never waits for the animation (including capture failure).
-    NFBCloseDesktopSplit();
-    if (!picture || window.hidden || !NFBCurrentWindowState().home) return;
-    UIView *cover=[[UIView alloc] initWithFrame:window.bounds];
-    cover.backgroundColor=UIColor.blackColor;
-    cover.userInteractionEnabled=NO; cover.accessibilityElementsHidden=YES;
-    UIView *clip=[[UIView alloc] initWithFrame:start];
-    clip.clipsToBounds=YES; clip.layer.cornerRadius=radius;
-    clip.layer.cornerCurve=kCACornerCurveContinuous;
-    picture.frame=clip.bounds;
-    picture.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
-    picture.userInteractionEnabled=NO;
-    [clip addSubview:picture]; [cover addSubview:clip]; [window addSubview:cover];
-    desktopReturnCover=cover;
-    NSUInteger token=++desktopReturnToken;
-    [UIView animateWithDuration:0.28 delay:0
-        options:UIViewAnimationOptionBeginFromCurrentState|UIViewAnimationOptionAllowUserInteraction|UIViewAnimationOptionCurveEaseInOut
-        animations:^{
-            clip.frame=cover.bounds;
-            clip.layer.cornerRadius=0;
-        } completion:^(__unused BOOL finished) {
-            // Only our disposable cover is retired. Never touch newer sessions.
-            [cover removeFromSuperview];
-            if (desktopReturnToken==token) desktopReturnCover=nil;
-        }];
-    NFBDebugLog(@"desktop-return: transition session=%lu duration=0.28",(unsigned long)identifier);
-}
-
 BOOL NFBDesktopSplitActive(void) { return session != nil && !session.restoring; }
 void NFBCloseDesktopSplit(void) {
     if (!NSThread.isMainThread) { dispatch_async(dispatch_get_main_queue(), ^{ NFBCloseDesktopSplit(); }); return; }
@@ -1314,7 +1155,6 @@ static BOOL NFBInstallDesktopLaunchHook(void) {
 #endif
 BOOL NFBShowDesktopInSplit(UIView *anchor) {
     if (!NSThread.isMainThread) return NO;
-    NFBUpdateDesktopReturnTransition(NO);
     lastFailure = nil; failurePending = NO;
     if (!anchor.window) return NFBDesktopFail(@"没有可用的分屏窗口");
     if (NFBDesktopLocked()) return NFBDesktopFail(@"锁屏时不能打开桌面分屏");
@@ -1492,15 +1332,6 @@ UIView *NFBDesktopIndependentAnchor(void) {
 BOOL NFBReplaceSplitWithDesktop(UIView *window) {
     if (!NSThread.isMainThread || !window.window) return NO;
     if (NFBDesktopSplitActive()) { NFBCloseDesktopSplit(); return YES; }
-    return NFBReplaceMoviePaneWithDesktop(window, 0);
-}
-BOOL NFBReplaceMoviePaneWithDesktop(UIView *window, NSUInteger retainedSession) {
-    return NFBReplaceMoviePaneWithAnchor(window,retainedSession,nil);
-}
-BOOL NFBReplaceMoviePaneWithAnchor(UIView *window, NSUInteger retainedSession, UIView *anchor) {
-    if (!NSThread.isMainThread || !window.window) return NO;
-    if (retainedSession ? (NFBDesktopSessionIdentifier()!=retainedSession || !NFBMovieDesktopParked())
-                        : NFBDesktopSplitActive()) return NO;
     // Unlike the generic bridge, this verified instance method cannot close a
     // newly-current landscape window and explicitly preserves the process.
     SEL close = NSSelectorFromString(@"closeWindowWithoutTerminatingProcessWithoutAnimation");
@@ -1509,8 +1340,8 @@ BOOL NFBReplaceMoviePaneWithAnchor(UIView *window, NSUInteger retainedSession, U
         NFBDesktopFail(@"当前 Open 未提供保留后台的精确关闭接口，未替换桌面");
         return NO;
     }
-    if (!retainedSession) {
-        if (!NFBShowDesktopInSplit(anchor ?: window)) return NO;
+    {
+        if (!NFBShowDesktopInSplit(window)) return NO;
         NFBDesktopSession *active=session;
         UIView *proxy=[[UIView alloc] initWithFrame:active.panelFrame];
         proxy.userInteractionEnabled=NO;
@@ -1525,7 +1356,7 @@ BOOL NFBReplaceMoviePaneWithAnchor(UIView *window, NSUInteger retainedSession, U
         return YES;
     } @catch (NSException *error) {
         NFBErrorLog(@"desktop: portrait close failed %@",error);
-        if (!retainedSession) NFBCloseDesktopSplit();
+        NFBCloseDesktopSplit();
         return NO;
     }
 }

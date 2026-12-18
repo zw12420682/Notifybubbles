@@ -15,7 +15,7 @@ name: Build DEB (rootless + roothide)
 on:
   workflow_dispatch:
   push:
-    branches: [main, master, refactor/unified-split-core, fix/movie-mini-4920, feat/rail-stow, feat/home-swipe-close, fix/home-swipe-movie-persist, fix/device-feedback-4935, fix/movie-desktop-handoff, fix/remove-close-add-background, fix/split-four-background, fix/movie-touch-park, fix/movie-stable-pane, fix/movie-keyboard-pane, fix/movie-swipe-start, fix/movie-desktop-visible, fix/edge-four, fix/home-return-trace, fix/movie-upper-close, fix/upper-close-size, fix/upper-close-glyph, fix/upper-close-only, fix/movie-swipe-layout, fix/swipe-exact-front, fix/stow-quarter-swipe]
+    branches: [feat/lite-open-native]
     paths-ignore: ['**.md']
 
 permissions:
@@ -81,8 +81,6 @@ jobs:
       - name: Test home swipe ownership and native target safety
         run: |
           python3 scripts/test_home_swipe.py
-          python3 scripts/test_movie_persistent_desktop.py
-          python3 scripts/test_device_feedback.py
           python3 scripts/test_home_swipe_simulator.py
       - name: Test desktop view transfer and restoration in iOS simulator
         run: python3 scripts/test_desktop_simulator.py
@@ -100,9 +98,9 @@ jobs:
           clang -std=c11 -Wall -Wextra -Werror -I Sources Tests/RailStowPolicyTests.c -o "$RUNNER_TEMP/test-rail-stow"
           "$RUNNER_TEMP/test-rail-stow"
           python3 scripts/test_rail_stow.py
-      - name: Test automatic landscape and persistent session stow
+      - name: Test Lite scope and preserved interactions
         run: |
-          python3 scripts/test_auto_landscape.py
+          python3 scripts/test_lite_scope.py
           python3 scripts/test_interaction_edges.py
           python3 scripts/test_settings_layout.py
           python3 scripts/test_lock_hidden.py
@@ -111,10 +109,6 @@ jobs:
           clang -std=c11 -Wall -Wextra -Werror -I Sources Tests/PolicyTests.c -lm -o "$RUNNER_TEMP/test-policies"
           "$RUNNER_TEMP/test-policies"
           python3 scripts/test_policies.py
-      - name: Test engine-independent split layout
-        run: |
-          python3 scripts/test_split_layout.py
-          python3 scripts/test_split_observation.py
       - name: Test column geometry (split, fullscreen, collapsed, empty)
         run: |
           xcrun --sdk macosx clang -fobjc-arc -fmodules -Wall -Wextra -Werror \
@@ -123,7 +117,7 @@ jobs:
 
   build:
     needs: test
-    runs-on: macos-15-intel
+    runs-on: macos-15
     timeout-minutes: 35
     strategy:
       fail-fast: false
@@ -153,7 +147,21 @@ jobs:
           path: ${{ env.THEOS }}
           key: theos-${{ env.THEOS_REF }}-v1
       - name: Install packaging tools
-        run: brew install ldid xz dpkg
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+          HOMEBREW_NO_INSTALL_UPGRADE: 1
+        run: |
+          set -euo pipefail
+          echo "Packaging host: $(uname -m)"
+          test "$(uname -m)" = arm64
+          missing=()
+          command -v ldid >/dev/null || missing+=(ldid)
+          command -v xz >/dev/null || missing+=(xz)
+          command -v dpkg-deb >/dev/null || missing+=(dpkg)
+          if (( ${#missing[@]} )); then brew install "${missing[@]}"; fi
+          command -v ldid
+          xz --version
+          dpkg-deb --version
       - name: Install pinned RootHide Theos and iOS SDK
         run: |
           set -euo pipefail

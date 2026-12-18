@@ -39,7 +39,7 @@ static void NFBUpdateArcOverlay(BOOL enabled) {
         if ([scene isKindOfClass:UIWindowScene.class])
             [windows addObjectsFromArray:((UIWindowScene *)scene).windows];
     UIWindow *candidate=nil;
-    CGFloat target=2002; // Above our rail (2001), movie desktop (1001), video (1002).
+    CGFloat target=2002; // Above our rail (2001); do not alter Open window levels.
     for (UIWindow *window in windows) {
         if ([NSStringFromClass(window.class) isEqualToString:@"NFBWindow"] &&
             !window.hidden && window.alpha>=0.01 && isfinite(window.windowLevel))
