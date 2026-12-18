@@ -154,7 +154,24 @@ jobs:
           path: ${{ env.THEOS }}
           key: theos-${{ env.THEOS_REF }}-v1
       - name: Install packaging tools
-        run: brew install ldid xz dpkg
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+          HOMEBREW_NO_INSTALL_UPGRADE: 1
+          HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: 1
+        run: |
+          set -euo pipefail
+          # Runner already supplies these tools. Do not upgrade unrelated crypto
+          # dependencies merely because a newer Homebrew formula is available.
+          missing=()
+          command -v ldid >/dev/null 2>&1 || missing+=(ldid)
+          command -v xz >/dev/null 2>&1 || missing+=(xz)
+          command -v dpkg-deb >/dev/null 2>&1 || missing+=(dpkg)
+          if (( ${#missing[@]} )); then brew install "${missing[@]}"; fi
+          command -v ldid
+          command -v xz
+          command -v dpkg-deb
+          xz --version
+          dpkg-deb --version
       - name: Install pinned RootHide Theos and iOS SDK
         run: |
           set -euo pipefail
