@@ -104,6 +104,7 @@ BOOL NFBApplyNativeMovieFit(UIView *view,CGRect lower,CGRect area) {
         if (resolved==3 || resolved==4) { double temp=uw;uw=uh;uh=temp; }
         NFBCenteredNativeTarget target=NFBCenteredNativeFit(area.origin.x,safe.y,area.size.width,lower.origin.y,4,uw,uh);
         if (!target.valid) return lease!=nil;
+        double baselineBottom=target.y+target.height/2;
         target.scale*=NFBMovieSizeFactor;
         target.width*=NFBMovieSizeFactor;target.height*=NFBMovieSizeFactor;
         if (!NFBFitLeases) NFBFitLeases=[NSMapTable weakToStrongObjectsMapTable];
@@ -129,7 +130,17 @@ BOOL NFBApplyNativeMovieFit(UIView *view,CGRect lower,CGRect area) {
         double shrink=NFBMovieSizeFactor>1 ? 1 : fmin(1,fmin(area.size.width/MAX(1,actual.size.width),room/MAX(1,actual.size.height)));
         if (shrink<=0 || !isfinite(shrink)) return YES;
         if (shrink<0.999) view.transform=CGAffineTransformScale(view.transform,shrink,shrink);
-        view.center=CGPointMake(target.x,target.y);lease.appliedCenter=view.center;
+        if (NFBMovieSizeFactor>1) {
+            // Use post-native-clamp rendered height, not requested scale or the
+            // previous slider value. Same absolute100% anchor on every pass.
+            CGRect rendered=[view convertRect:view.bounds toView:view.superview];
+            view.center=CGPointMake(target.x,target.y);
+            rendered=[view convertRect:view.bounds toView:view.superview];
+            CGPoint anchored=view.center;
+            anchored.y+=baselineBottom-CGRectGetMaxY(rendered);
+            view.center=anchored;
+        } else view.center=CGPointMake(target.x,target.y);
+        lease.appliedCenter=view.center;
         if (changed || !state.owns)
             NFBDebugLog(@"native-movie-fit: target=%p percent=%.0f requested=%.5f applied=%.5f unit=%.1fx%.1f safeTop=%.1f lowerTop=%.1f area=%@ bounds=%@ center=%@ shrink=%.5f",view,NFBMovieSizeFactor*100,target.scale,NFBFitScale(view),uw,uh,safe.y,lower.origin.y,NSStringFromCGRect(area),NSStringFromCGRect(view.bounds),NSStringFromCGPoint(view.center),shrink);
         return YES;

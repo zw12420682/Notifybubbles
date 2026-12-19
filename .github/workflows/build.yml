@@ -15,7 +15,7 @@ name: Build DEB (rootless + roothide)
 on:
   workflow_dispatch:
   push:
-    branches: [feat/movie-size-150]
+    branches: [fix/movie-bottom-anchor]
     paths-ignore: ['**.md']
 
 permissions:

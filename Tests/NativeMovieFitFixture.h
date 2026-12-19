@@ -45,13 +45,20 @@ static void NFBRunNativeFitTests(void) {
    [NSException raise:@"Fit" format:@"centering/size mismatch"];
  }
  double fullScale=video.visualScale;
+ CGFloat baselineBottom=CGRectGetMaxY(video.frame);
  NFBConfigureMovieSize(50);NFBApplyNativeMovieFit(video,lower,area);
  if (fabs(video.visualScale-fullScale*.5)>.001) [NSException raise:@"Fit" format:@"slider not absolute half size"];
  NFBConfigureMovieSize(100);NFBApplyNativeMovieFit(video,lower,area);
  if (fabs(video.visualScale-fullScale)>.001) [NSException raise:@"Fit" format:@"slider restore accumulated scale"];
  NFBConfigureMovieSize(150);NFBApplyNativeMovieFit(video,lower,area);
  if (fabs(video.visualScale-fullScale*1.5)>.001) [NSException raise:@"Fit" format:@"150 percent clamped back to safe fit"];
+ if (fabs(CGRectGetMaxY(video.frame)-baselineBottom)>.01) [NSException raise:@"Fit" format:@"150 percent bottom drift"];
+ for (int i=0;i<20;i++) {
+  NFBConfigureMovieSize(110+i%5*10);NFBApplyNativeMovieFit(video,lower,area);
+  if (fabs(CGRectGetMaxY(video.frame)-baselineBottom)>.01) [NSException raise:@"Fit" format:@"repeated slider bottom drift"];
+ }
  NFBConfigureMovieSize(100);NFBApplyNativeMovieFit(video,lower,area);
+ if (fabs(CGRectGetMaxY(video.frame)-baselineBottom)>.01) [NSException raise:@"Fit" format:@"100 percent anchor restore failed"];
  NFBEndNativeMovieFit(video);
  if (fabs(video.visualScale-.462)>.001) [NSException raise:@"Fit" format:@"original scale not restored"];
  NFBApplyNativeMovieFit(video,lower,area);
