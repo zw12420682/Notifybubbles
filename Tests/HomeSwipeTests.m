@@ -188,6 +188,7 @@ static void NFBRunHomeSwipeTests(UIWindow *host) {
     }
     NFBCheck([fixtureState.frontApp isEqualToString:@"test.A"],@"underlying A identity preserved");
 }
+#import "OpenMultiScreenFixture.h"
 @interface NFBHomeSwipeTestApp : UIResponder <UIApplicationDelegate>
 @property(nonatomic,strong) UIWindow *window;
 @end
@@ -197,13 +198,14 @@ static void NFBRunHomeSwipeTests(UIWindow *host) {
     self.window=[[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
     self.window.rootViewController=[UIViewController new]; [self.window makeKeyAndVisible];
     dispatch_async(dispatch_get_main_queue(), ^{
-        NSString *result=@"PASS";
-        @try { NFBRunHomeSwipeTests(self.window); }
-        @catch(NSException *error) { result=error.description; }
-        NSString *folder=[NSHomeDirectory() stringByAppendingPathComponent:@"Documents"];
-        [NSFileManager.defaultManager createDirectoryAtPath:folder withIntermediateDirectories:YES attributes:nil error:nil];
-        [result writeToFile:[folder stringByAppendingPathComponent:@"home-swipe-test-result.txt"]
-            atomically:YES encoding:NSUTF8StringEncoding error:nil];
+        void (^writeResult)(NSString *)=^(NSString *result){
+            NSString *folder=[NSHomeDirectory() stringByAppendingPathComponent:@"Documents"];
+            [NSFileManager.defaultManager createDirectoryAtPath:folder withIntermediateDirectories:YES attributes:nil error:nil];
+            [result writeToFile:[folder stringByAppendingPathComponent:@"home-swipe-test-result.txt"]
+                atomically:YES encoding:NSUTF8StringEncoding error:nil];
+        };
+        @try { NFBRunHomeSwipeTests(self.window); NFBRunMultiTests(writeResult); }
+        @catch(NSException *error) { writeResult(error.description); }
     });
     return YES;
 }

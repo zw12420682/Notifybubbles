@@ -1,5 +1,5 @@
 #import "NFBRailScrolling.h"
-#import "NFBDesktopHost.h"
+#import "NFBOpenMultiScreen.h"
 #import "NFBHotspot.h"
 #import "NFBSystemDesktop.h"
 #import "NFBOpenConsole.h"
@@ -197,16 +197,11 @@ static double NFBNumber(NSString *key, double fallback) {
 @property(nonatomic, strong) UIVisualEffectView *fixedBackgroundMaterial;
 
 @property(nonatomic, strong) NFBBubble *desktopActionButton;
-@property(nonatomic,strong) UIButton *movieUpperCloseButton;
-@property(nonatomic) CGFloat movieUpperCloseSymbolSide;
 @property(nonatomic,copy) NSString *lastViewportTrace;
-@property(nonatomic,weak) UIView *movieUpperCloseTarget, *movieUpperClosePressed;
 @property(nonatomic, strong) UITapGestureRecognizer *desktopActionTap;
 @property(nonatomic, strong) UILongPressGestureRecognizer *desktopActionHold;
 @property(nonatomic, strong) UISwipeGestureRecognizer *desktopActionSwipe;
 @property(nonatomic, strong) UISwipeGestureRecognizer *desktopActionUpSwipe;
-@property(nonatomic, strong) UISwipeGestureRecognizer *desktopActionDownSwipe;
-@property(nonatomic, weak) UIView *desktopUpperRotateTarget;
 @property(nonatomic, weak) UIView *desktopRotateTouchTarget;
 @property(nonatomic) BOOL nfbUpSwipeStartedOnStowArrow;
 @property(nonatomic, strong) UISwipeGestureRecognizer *backgroundUnfoldSwipe;
@@ -500,8 +495,7 @@ static const CFTimeInterval kTickReconcileInterval = 2.0;
             if (keyboardUp != wasUp) {
                 NFBSplitCoordinator *core=NFBSplitCoordinator.shared;
                 [core updateEnabled:weakSelf.enabled locked:[weakSelf isLocked]
-                    movie:YES keyboard:keyboardUp];
-                if (keyboardUp) [core scheduleMovieKeyboardChecks];
+                    keyboard:keyboardUp];
             }
             if (!keyboardUp && wasUp) {
                 // The user's delay lets the system finish retracting the keyboard
@@ -586,7 +580,6 @@ static const CFTimeInterval kTickReconcileInterval = 2.0;
     [favoriteOrder addObjectsFromArray:selected.array];
     self.favoriteApps = favoriteOrder.array;
     if (!self.enabled) {
-        [NFBSplitCoordinator.shared closeDesktop];
         NFBSetCaptureHidden(self.window.rootViewController.view, NO);
         [self.timer invalidate]; self.timer = nil; [self clear];
     } else { [self startTimer]; [self tick]; }
@@ -895,18 +888,6 @@ static NSString *NFBFrontmostAppID(void) {
     // The column is free again once the last verification pass is done. A clear
     // that produced no target at all releases it immediately above.
     NSUInteger epoch = self.clearEpoch;
-    if (self.enabled) {
-        __weak NFBManager *weakManager=self;
-        [NFBSplitCoordinator.shared scheduleDesktopAfterCleanup:targets
-            delay:0.05 + targets.count*0.12 + 0.65 guard:^BOOL {
-                NFBManager *manager=weakManager;
-                if (!manager || !manager.enabled || manager.exitEpoch!=exitEpoch || manager.clearEpoch!=epoch ||
-                    [manager isLocked] || !manager.enabled) return NO;
-                for (NSString *app in targets)
-                    if ([exitVersions[app] unsignedIntegerValue] != [manager.generations[app] unsignedIntegerValue]) return NO;
-                return YES;
-            } refresh:^{ [weakManager setNeedsRefresh]; }];
-    }
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)((0.05 + targets.count * 0.12 + 0.6) * NSEC_PER_SEC)),
         dispatch_get_main_queue(), ^{
             if (self.clearEpoch == epoch) self.clearingBackground = NO;
@@ -916,7 +897,7 @@ static NSString *NFBFrontmostAppID(void) {
 
 - (BOOL)railStowEligible {
     return NFBStowCanBegin(self.enabled,[self isLocked],NFBCurrentWindowState().home,
-        self.splitLayout || NFBDesktopSplitActive(),NFBSplitCoordinator.shared.movieActive,self.railFullyStowed);
+        self.splitLayout,self.railFullyStowed);
 }
 - (void)enterRailStow {
     if (![self railStowEligible]) return;
@@ -999,7 +980,13 @@ static NSString *NFBFrontmostAppID(void) {
             self.desktopActionTouchTarget = nil;
             if (!target || target != self.desktopActionTarget || target != NFBDesktopActionWindow()) { [self refresh]; return; }
             if (![self acceptGestureForKey:@"desktopAction"]) return;
-            if (![NFBSplitCoordinator.shared replaceWindowWithDesktop:target]) [self showOpenNotice:NFBDesktopSplitError()];
+            __weak NFBManager *weakSelf=self;
+            NFBEnableOpenMultiScreen(^(BOOL success, NSString *message){
+                (void)success;
+                NFBManager *manager=weakSelf;
+                if (!manager) return;
+                [manager showOpenNotice:message]; [manager refresh];
+            });
             [self refresh];
             return;
         }
@@ -1008,8 +995,7 @@ static NSString *NFBFrontmostAppID(void) {
             self.desktopActionTouchTarget = nil;
             if (!target || target != self.desktopActionTarget || target != NFBDesktopActionWindow()) { [self refresh]; return; }
             if (![self acceptGestureForKey:@"desktopConsole"]) return;
-            [NFBSplitCoordinator.shared closeDesktop];
-            if (!NFBOpenNativeConsole()) [self showOpenNotice:@"Open 控制台入口不可用，请确认使用适配的定制版 1.3.7"];
+                if (!NFBOpenNativeConsole()) [self showOpenNotice:@"Open 控制台入口不可用，请确认使用适配的定制版 1.3.7"];
             [self refresh];
             return;
         }
@@ -1058,16 +1044,6 @@ static NSString *NFBFrontmostAppID(void) {
     NFBDebugLog(@"gesture: collapsed background left swipe -> unfold");
     [self performDesktopAction:NFBActionUnfoldColumn];
 }
-- (void)desktopActionDownSwiped:(UISwipeGestureRecognizer *)gesture {
-    UIView *target=self.desktopUpperRotateTarget; self.desktopUpperRotateTarget=nil;
-    if (gesture.state!=UIGestureRecognizerStateEnded || gesture.direction!=UISwipeGestureRecognizerDirectionDown ||
-        !self.enabled || [self isLocked] || self.desktopActionToggle || !target ||
-        target!=[NFBSplitCoordinator.shared upperRotationTarget]) return;
-    if (![self acceptGestureForKey:@"desktopRotateDown"]) return;
-    if (![NFBSplitCoordinator.shared rotateUpperWindow:target])
-        [self showOpenNotice:@"Open 上方窗口旋转接口不可用"];
-    [self refresh];
-}
 - (void)desktopActionUpSwiped:(UISwipeGestureRecognizer *)gesture {
     BOOL startedOnArrow=self.nfbUpSwipeStartedOnStowArrow;
     UIView *target=self.desktopRotateTouchTarget;
@@ -1081,7 +1057,7 @@ static NSString *NFBFrontmostAppID(void) {
         return;
     }
     if (gesture.state!=UIGestureRecognizerStateEnded || gesture.direction!=UISwipeGestureRecognizerDirectionUp ||
-        !self.enabled || [self isLocked] || self.desktopActionToggle || (NFBDesktopSplitActive() && !NFBMovieDesktopParked()) ||
+        !self.enabled || [self isLocked] || self.desktopActionToggle ||
         !target || target!=self.desktopActionTarget || target!=NFBDesktopActionWindow()) return;
     if (![self acceptGestureForKey:@"desktopRotateUp"]) return;
     if (![NFBSplitCoordinator.shared rotateWindow:target])
@@ -1092,44 +1068,6 @@ static NSString *NFBFrontmostAppID(void) {
     if (gesture.state != UIGestureRecognizerStateEnded || !self.enabled || [self isLocked]) return;
     if (gesture.direction != UISwipeGestureRecognizerDirectionLeft) return;
     [self performDesktopAction:NFBActionEffectFor([self desktopActionMode], NFBActionSwipeLeft, YES, NO)];
-}
-- (void)movieUpperCloseDown { self.movieUpperClosePressed=self.movieUpperCloseTarget; }
-- (void)movieUpperCloseTapped {
-    if (!self.enabled || [self isLocked] || ![self acceptGestureForKey:@"movieUpperClose"]) return;
-    if (!NFBCloseMovieUpperWindow(self.movieUpperClosePressed))
-        [self showOpenNotice:@"暂时无法确认要关闭的上方横屏窗口"];
-    [self refresh];
-}
-- (void)layoutMovieUpperClose:(NFBSplitSnapshot *)snapshot {
-    UIView *target=(NFBSplitCoordinator.shared.movieActive && !self.desktopActionButton.hidden && self.desktopActionButton.superview && ![self isLocked])
-        && snapshot.upperWindows.count==1 ? snapshot.upperWindows.firstObject : nil;
-    self.movieUpperCloseTarget=target;
-    if (!target) { self.movieUpperCloseButton.hidden=YES; return; }
-    UIView *root=self.window.rootViewController.view;
-    CGRect house=[self.desktopActionButton.imageView convertRect:self.desktopActionButton.imageView.bounds toView:root];
-    CGFloat side=CGRectGetWidth(house);
-    if (side<=0 || self.desktopActionButton.alpha<0.01) { self.movieUpperCloseButton.hidden=YES; return; }
-    CGRect box=CGRectMake(CGRectGetMidX(house)-side/2,CGRectGetMinY(house)-side-6,side,side);
-    if (CGRectGetMinY(box)<root.safeAreaInsets.top) { self.movieUpperCloseButton.hidden=YES; return; }
-    if (!self.movieUpperCloseButton) {
-        UIButton *button=[UIButton buttonWithType:UIButtonTypeSystem];
-        [button setImage:[UIImage systemImageNamed:@"xmark"] forState:UIControlStateNormal];
-        button.imageView.contentMode=UIViewContentModeScaleAspectFit;
-        button.tintColor=UIColor.whiteColor;
-        button.backgroundColor=UIColor.clearColor;
-        button.accessibilityLabel=@"关闭上方横屏";
-        [button addTarget:self action:@selector(movieUpperCloseTapped) forControlEvents:UIControlEventTouchUpInside];
-        [button addTarget:self action:@selector(movieUpperCloseDown) forControlEvents:UIControlEventTouchDown];
-        self.movieUpperCloseButton=button;
-        [root addSubview:button];
-    }
-    if (!CGRectEqualToRect(self.movieUpperCloseButton.frame,box)) self.movieUpperCloseButton.frame=box;
-    if (self.movieUpperCloseSymbolSide!=side) {
-        self.movieUpperCloseSymbolSide=side;
-        [self.movieUpperCloseButton setPreferredSymbolConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:side*0.48 weight:UIImageSymbolWeightSemibold] forImageInState:UIControlStateNormal];
-    }
-    self.movieUpperCloseButton.hidden=NO;
-    if (root.subviews.lastObject!=self.movieUpperCloseButton) [root bringSubviewToFront:self.movieUpperCloseButton];
 }
 - (void)layoutDesktopAction:(CGRect)frame target:(UIView *)target split:(BOOL)splitNow toggleFrame:(CGRect)toggleFrame duration:(NSTimeInterval)duration {
     // This slot does double duty: in a split it is the desktop button, outside one
@@ -1155,16 +1093,10 @@ static NSString *NFBFrontmostAppID(void) {
         button.imageView.image = [UIImage systemImageNamed:@"house.fill"];
         button.imageView.tintColor = UIColor.systemGreenColor;
         button.imageView.backgroundColor = UIColor.secondarySystemBackgroundColor;
-        button.accessibilityLabel = @"显示桌面 / Open 控制台";
-        button.accessibilityHint = @"单击显示桌面，上划旋转 App，长按打开 Open 控制台";
+        button.accessibilityLabel = @"开启 Open 多屏 / Open 控制台";
+        button.accessibilityHint = @"单击开启 Open 多屏，已开启则保持；上划旋转 App，长按打开 Open 控制台";
         self.desktopActionTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(desktopActionTapped:)];
         self.desktopActionTap.delegate = self;
-        self.desktopActionDownSwipe=[[UISwipeGestureRecognizer alloc] initWithTarget:self action:@selector(desktopActionDownSwiped:)];
-        self.desktopActionDownSwipe.direction=UISwipeGestureRecognizerDirectionDown;
-        self.desktopActionDownSwipe.numberOfTouchesRequired=1;
-        self.desktopActionDownSwipe.delegate=self;
-        [button addGestureRecognizer:self.desktopActionDownSwipe];
-        [self.desktopActionTap requireGestureRecognizerToFail:self.desktopActionDownSwipe];
         self.desktopActionUpSwipe=[[UISwipeGestureRecognizer alloc] initWithTarget:self action:@selector(desktopActionUpSwiped:)];
         self.desktopActionUpSwipe.direction=UISwipeGestureRecognizerDirectionUp;
         self.desktopActionUpSwipe.numberOfTouchesRequired=1;
@@ -1204,7 +1136,7 @@ static NSString *NFBFrontmostAppID(void) {
         chevronRightIcon = [UIImage systemImageNamed:@"chevron.right"];
     }
     UIImage *glyph = houseIcon;
-    UIColor *tint = NFBSplitCoordinator.shared.movieActive ? UIColor.systemRedColor : UIColor.systemGreenColor;
+    UIColor *tint = UIColor.systemGreenColor;
     if (toggleMode) {
         glyph = self.edgeExpanded ? chevronRightIcon : chevronLeftIcon;
         tint = UIColor.systemBlueColor;
@@ -1212,8 +1144,8 @@ static NSString *NFBFrontmostAppID(void) {
         button.accessibilityHint = self.edgeExpanded ? @"单击收起图标列；上滑完全收纳，长按清后台"
                                                      : @"单击或左滑展开；上滑完全收纳，长按清后台";
     } else {
-        button.accessibilityLabel = @"显示桌面 / Open 控制台";
-        button.accessibilityHint = @"单击显示桌面，上划旋转 App，长按打开 Open 控制台";
+        button.accessibilityLabel = @"开启 Open 多屏 / Open 控制台";
+        button.accessibilityHint = @"单击开启 Open 多屏，已开启则保持；上划旋转 App，长按打开 Open 控制台";
     }
     if (button.imageView.image != glyph) button.imageView.image = glyph;
     if (!CGColorEqualToColor(button.imageView.tintColor.CGColor, tint.CGColor)) button.imageView.tintColor = tint;
@@ -1371,7 +1303,7 @@ static NSString *NFBFrontmostAppID(void) {
     NSString *currentApp = NFBTrollVisibleApp();
     // Orientation can change while app identity and window frame stay the same.
     NSString *switchApp = [self.retracting containsObject:currentApp ?: @""] ? nil : currentApp;
-    NFBObserveSplitSwitch(switchApp, self.enabled && self.closePreviousSplit);
+    NFBObserveSplitSwitch(switchApp, self.enabled && self.closePreviousSplit && !NFBOpenMultiScreenEnabled() && !NFBOpenMultiScreenPending());
     CGRect frame = [self splitFrameProbe:NULL];
     BOOL sameFrame = CGRectEqualToRect(frame, self.observedSplitFrame) ||
         (CGRectIsNull(frame) && CGRectIsNull(self.observedSplitFrame));
@@ -1458,8 +1390,6 @@ static NSString *NFBFrontmostAppID(void) {
     NFBWindowState *tickWindow = NFBCurrentWindowState();
     long tickUnread = 0;
     for (NSString *appID in self.store.appIDs) tickUnread += (long)[self.store countForApp:appID];
-    NSString *desktopFailure = NFBConsumeDesktopSplitFailure();
-    if (desktopFailure.length) [self showOpenNotice:desktopFailure];
     if (self.pendingRecord) {
         NSString *front = NFBFrontmostAppID();
         if (![self isLocked] && [front isEqual:self.pendingRecord.appID]) {
@@ -1703,12 +1633,9 @@ static NSString *NFBFrontmostAppID(void) {
     if (button.imageView.image != resolved) button.imageView.image = resolved;
 }
 - (void)updatePrivacy {
-    NFBUpdateDesktopReturnTransition(self.enabled && ![self isLocked] &&
-        NFBCurrentWindowState().home && !NFBDesktopSplitActive());
-    NFBObserveHomeWidgetLockDiagnostics([self isLocked], self.enabled);
     NFBUpdateArcOverlay(self.enabled && ![self isLocked]);
     [NFBSplitCoordinator.shared updateEnabled:self.enabled locked:[self isLocked]
-        movie:YES keyboard:NFBKeyboardVisible()];
+        keyboard:NFBKeyboardVisible()];
     NFBSetCaptureHidden(self.window.rootViewController.view, self.enabled && self.hideInScreenshots);
 }
 // Coalesced entry point: at most one full layout per runloop turn. Use this for
@@ -1925,7 +1852,11 @@ static NSString *NFBFrontmostAppID(void) {
     NFBUpdateOpenEdge(self.enabled);
     NFBSplitCoordinator *splitCore=NFBSplitCoordinator.shared;
     [splitCore reconcile];
-    BOOL movieActive=splitCore.movieActive;
+    if (self.enabled && ![self isLocked]) {
+        NFBOpenWindowObservation *nativeWindows=NFBCaptureOpenWindows();
+        if (nativeWindows.classAvailable && nativeWindows.sceneAvailable)
+            NFBObserveNativeLandscapeMultiScreen(nativeWindows.landscapeWindows);
+    }
     // A dismissed app (long-press exit or one-click clear) is only marked
     // "dismissed" so its bubble doesn't instantly reappear while the process is
     // still being torn down — iOS keeps a stale switcher card for a killed app,
@@ -1958,7 +1889,7 @@ static NSString *NFBFrontmostAppID(void) {
     }
     NSString *floatingApp = NFBTrollVisibleApp();
     if ([self.retracting containsObject:floatingApp ?: @""]) floatingApp = nil;
-    NFBObserveSplitSwitch(floatingApp, self.closePreviousSplit);
+    NFBObserveSplitSwitch(floatingApp, self.closePreviousSplit && !NFBOpenMultiScreenEnabled() && !NFBOpenMultiScreenPending());
     NFBObserveSplitPlacement(floatingApp);
     // An attachment fallback is layout-only: do not treat it as an app switch.
     NFBSplitSnapshot *layoutSnapshot=[splitCore captureLayoutInView:self.window.rootViewController.view];
@@ -2178,7 +2109,6 @@ static NSString *NFBFrontmostAppID(void) {
     if (self.railFullyStowed && ![self isLocked]) {
         UIView *stowRoot=self.window.rootViewController.view;
         stowRoot.hidden=YES;
-        self.movieUpperCloseButton.hidden=YES;
         stowRoot.userInteractionEnabled=NO;
         self.desktopActionButton.hidden=YES;
         self.window.hidden=NO;
@@ -2299,13 +2229,12 @@ static NSString *NFBFrontmostAppID(void) {
             hideFavorites ? 0 : self.favoriteApps.count, (unsigned long)columnRows,
             (unsigned long)notifiedCount, (double)self.splitRailTop, (double)self.splitRailDiameter,
             (double)self.splitRailScreenWidth, self.splitRailMeasured, edgeRailHugging(halfHiddenColumn, self.edgeExpanded));
-    // Both movie and ordinary modes use the original 0.48.127 rail plan.
-    // Movie window placement must never override action slots or either viewport.
+    // Native Open geometry is the only layout source for the rail.
     BOOL railMeasuredNow = NO;
-    BOOL validRailMeasurement = !movieActive && splitUsable &&
+    BOOL validRailMeasurement = splitUsable &&
         CGRectEqualToRect(splitA, self.validRailSplitFrame) && self.validRailSplitFrameKnown && isfinite(plan.toggleTop) && plan.toggleTop > 0 &&
         NFBSplitMetricsValid(plan.diameter, 0, bounds.size.width, bounds.size.width);
-    if (splitNow && !movieActive && !validRailMeasurement) {
+    if (splitNow && !validRailMeasurement) {
         NFBDebugLog(@"rail-metric: rejected diameter=%.2f top=%.2f screen=%@ splitFrame=%@ cachedDiameter=%.2f cachedTop=%.2f measured=%d",
             plan.diameter, plan.toggleTop, NSStringFromCGSize(bounds.size), NSStringFromCGRect(splitA),
             self.splitRailDiameter, self.splitRailTop, self.splitRailMeasured);
@@ -2538,7 +2467,6 @@ static NSString *NFBFrontmostAppID(void) {
     [self layoutFavorites:favoritesFrame diameter:diameter active:active duration:childDuration];
     [self layoutDesktopAction:desktopActionFrame target:actionTarget split:splitNow
                   toggleFrame:toggleFrame duration:childDuration];
-    [self layoutMovieUpperClose:layoutSnapshot];
     self.rail.contentSize = CGSizeMake(railFrameWidth, contentHeight);
     CGFloat maxOffset = MAX(0, self.rail.contentSize.height - height);
     if (!self.rail.dragging && !self.rail.decelerating) {
@@ -3090,11 +3018,6 @@ static NSString *NFBFrontmostAppID(void) {
         [gesture.view isDescendantOfView:self.fixedBackgroundHost];
 }
 - (BOOL)gestureRecognizer:(UIGestureRecognizer *)gesture shouldReceiveTouch:(UITouch *)touch {
-    if (gesture==self.desktopActionDownSwipe) {
-        self.desktopUpperRotateTarget=[NFBSplitCoordinator.shared upperRotationTarget];
-        return self.enabled && ![self isLocked] && !self.desktopActionToggle &&
-            [self desktopActionMode]==NFBActionModeSplit && self.desktopUpperRotateTarget!=nil;
-    }
     if (gesture==self.desktopActionUpSwipe) {
         if (self.desktopActionToggle) {
             self.desktopRotateTouchTarget=nil;
@@ -3104,7 +3027,7 @@ static NSString *NFBFrontmostAppID(void) {
         self.nfbUpSwipeStartedOnStowArrow=NO;
         self.desktopRotateTouchTarget=self.desktopActionTarget;
         return self.enabled && ![self isLocked] && !self.desktopActionToggle &&
-            [self desktopActionMode]==NFBActionModeSplit && (!NFBDesktopSplitActive() || NFBMovieDesktopParked()) &&
+            [self desktopActionMode]==NFBActionModeSplit &&
             self.desktopRotateTouchTarget!=nil;
     }
     if (gesture == self.backgroundUnfoldSwipe) {
@@ -3178,25 +3101,11 @@ static NSString *NFBFrontmostAppID(void) {
 }
 - (void)tapped:(NFBBubble *)button {
     if (button.opening || (self.buttons[button.appID] != button && self.favoriteButtons[button.appID] != button)) return;
-    // Must precede desktop teardown, notification consumption and opening flags.
-    // Both favorites and background rows enter through this same handler.
-    if (NFBSplitCoordinator.shared.movieActive &&
-        ([button.appID isEqualToString:NFBTrollVisibleApp()] ||
-         [button.appID isEqualToString:NFBSplitAttachmentApp()])) {
-        NFBDebugLog(@"movie: current app tap ignored %@", button.appID);
-        return;
-    }
     // Remember the user just used the column: the app switch starts a fresh
     // countdown instead of folding the list on the very next tick.
     [self touchColumn];
     if (self.pendingRecord && [self.pendingRecord.appID isEqual:button.appID]) return;
     if (![self acceptGestureForKey:button.appID ?: @"tap"]) return;
-    if (NFBMovieOwnsDesktopSession()) {
-        // A submitted launch is not yet a visible lower pane. Reconcile parks
-        // the desktop only when Open actually publishes that portrait window.
-        [NFBSplitCoordinator.shared beginUserWindowOperation];
-        NFBDebugLog(@"movie-desktop: keep session for bubble launch app=%@",button.appID);
-    } else [NFBSplitCoordinator.shared closeDesktop];
     self.generations[button.appID] = @([self.generations[button.appID] unsignedIntegerValue] + 1);
     [self.closingApps removeObject:button.appID];
     button.opening = YES;

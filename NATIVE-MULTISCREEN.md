@@ -1,0 +1,9 @@
+# 0.49.67 native multiwindow replacement
+
+Independent branch from full66/b8f21aa. Removes all movie fit/backdrop/lease/upper controls/auto desktop and ordinary desktop transplant. Native query/toggle adapter and physical deletion boundaries reused from previously tested Lite60; original full66 .86 first-success placement retained verbatim. Original full52 rail position gate/size geometry retained. No Lite70 slider, dual columns, free-position rail or whole-rail multi hiding imported.
+
+On observing a fresh set of expanded landscape Open windows while enabled/unlocked, request native Open multi mode. Query supported/enabled first; enabled is no-op; disabled toggles exactly once then confirms. Seen weak identities prevent repeated auto requests every refresh. No landscape clears session identities, permitting a later new landscape session. Failure logs without repeated toggles; no auto disable when landscape exits. House can manually request enable, long press console and current portrait upward rotation retained. No system-home desktop proxy.
+
+Close-previous portrait logic is suspended while native enable pending/confirmed. Existing exact portrait bottom-swipe close remains. Native multi state cache currently updates through enable queries only: external mode changes are not subscribed; native verification required. Landscape recognition uses existing Open observation; no video-content detection. No automatic scale/place/fit on landscape windows.
+
+Validation: portable source/C regression and existing UIKit multi query/no-op/unknown/lock plus home swipe. Actual Open device behavior and asynchronous native mode entry must be accepted separately. If native multi exits while same landscape remains, automatic observer deliberately does not toggle it back on; a new landscape session or manual house can request it.

@@ -99,7 +99,7 @@ assert not missing, "Missing build sources: " + str(sorted(missing))
 unbuilt=discovered-set(inputs)
 if unbuilt:
     print("NOTE: source files excluded from Makefile build inputs: " + ", ".join(sorted(unbuilt)))
-assert {"Sources/NFBInterfaces.m","Sources/NFBStateLedger.m","Sources/NFBDesktopHost.m"}<=set(inputs)
+assert {"Sources/NFBInterfaces.m","Sources/NFBStateLedger.m"}<=set(inputs)
 for name in inputs:
     assert (root/name).is_file() and not name.startswith("Legacy/")
 assert "../Sources/NFBInterfaces.m" in read("Preferences/Makefile")
@@ -121,12 +121,12 @@ for relative in ["Sources/NFBOpenEdge.m","Sources/NFBWindowControls.m","Sources/
     source=read(relative)
     for forbidden in ["class_getInstanceVariable","object_getIvar","ivar_getOffset",'valueForKey:@"_targets"']:
         assert forbidden not in source, (relative,forbidden)
-assert "SBDeviceApplicationSceneEntity" not in read("Sources/NFBDesktopHost.m")
+assert not (root/"Sources/NFBDesktopHost.m").exists()
 print("PASS: private gesture target memory inspection and ordinary SpringBoard scene route stay excluded")
 
 workflow=read(".github/workflows/build.yml")
 tests=["StoreTests.m","TrollOpenTests.m","TransitionTests.c","ActionGestureTests.c","InterfaceTests.m","StateLedgerTests.m"]
-scripts=["validate.py","test_validator.py","test_cleanup.py","test_package_parser.py","test_desktop_simulator.py","check_package.py","test_scheme.py"]
+scripts=["validate.py","test_validator.py","test_cleanup.py","test_package_parser.py","test_home_swipe_simulator.py","check_package.py","test_scheme.py"]
 problems=[]
 for test in tests:
     if not (root/"Tests"/test).is_file(): problems.append("Missing test file: Tests/"+test)
@@ -134,8 +134,8 @@ for test in tests:
 for script in scripts:
     if not (root/"scripts"/script).is_file(): problems.append("Missing CI script: scripts/"+script)
     if script not in workflow: problems.append("Missing workflow script step for: "+script)
-simulator=read("scripts/test_desktop_simulator.py")
-for dependency in ["NFBInterfaces.m","NFBStateLedger.m"]:
+simulator=read("scripts/test_home_swipe_simulator.py")
+for dependency in ["NFBInterfaces.m","NFBHomeSwipeClose.m","NFBOpenMultiScreen.m"]:
     if dependency not in simulator: problems.append("Old simulator build command omits: "+dependency)
 blocks=re.findall(r"(?m)^ {8}run: \|\n((?: {10}[^\n]*\n|\n)+)",workflow+"\n")
 for test in ["StoreTests.m","TrollOpenTests.m","InterfaceTests.m"]:
@@ -145,7 +145,7 @@ assert not problems, "Build/test files are out of sync:\n - "+"\n - ".join(probl
 print("PASS: behavioral, cleanup, ABI adapter, state restoration and UIKit tests are configured in CI")
 
 assert "TWEAK_NAME = NotifyBubbles\n" in makefile, "Restore the SpringBoard-only Makefile; stopped keyboard target must not build"
-for path in ["Sources/NFBManager.m","Sources/NFBPrivacy.m","Sources/NFBPrivacy.h","Sources/NFBDesktopHost.m"]:
+for path in ["Sources/NFBManager.m","Sources/NFBPrivacy.m","Sources/NFBPrivacy.h"]:
     assert "NFBUpdateDesktopFreeze" not in read(path), "Retired desktop freeze logic remains: "+path
 assert "FreezeDesktop" not in read("Preferences/Resources/Root.plist")
 assert "KeyboardBottomEnabled" not in read("Preferences/Resources/Root.plist")
