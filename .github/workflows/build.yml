@@ -15,7 +15,7 @@ name: Build DEB (rootless + roothide)
 on:
   workflow_dispatch:
   push:
-    branches: [feat/lite-moved-edge]
+    branches: [feat/lite-default-scale]
     paths-ignore: ['**.md']
 
 permissions:
@@ -101,6 +101,8 @@ jobs:
           python3 scripts/test_lite_scope.py
           python3 scripts/test_native_multi.py
           python3 scripts/test_multi_rail_state.py
+          python3 scripts/test_default_scale.py
+          python3 scripts/test_moved_edge.py
           python3 scripts/test_interaction_edges.py
           python3 scripts/test_settings_layout.py
           python3 scripts/test_lock_hidden.py

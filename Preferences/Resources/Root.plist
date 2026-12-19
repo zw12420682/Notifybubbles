@@ -76,8 +76,18 @@
 			<key>label</key>
 			<string>分屏与常用 App</string>
 			<key>footerText</key>
-			<string>精简版不包含电影模式；横屏、多屏窗口的布局与大小由 Open 原生管理，房子单击只开启 Open 原生多屏，已开启时不会再次切换关闭；多屏期间隐藏插件图标栏，退出后按原收纳及显示规则恢复。普通分屏图标栏固定靠屏幕右侧，不随窗口横向移动。切换关闭功能仅关闭上一个展开的竖屏窗口，不终止后台；横屏、小窗和状态不明的窗口保留。</string>
+			<string>精简版不包含电影模式；横屏、多屏窗口的布局与大小由 Open 原生管理，房子单击只开启 Open 原生多屏，已开启时不会再次切换关闭；多屏期间隐藏插件图标栏，退出后按原收纳及显示规则恢复。移离左下角时按普通边缘栏显示，移回恢复。默认大小仅应用新打开的普通竖屏窗口，不改比例或已手动调整的窗口。切换关闭功能仅关闭上一个展开的竖屏窗口，不终止后台；横屏、小窗和状态不明的窗口保留。</string>
 		</dict>
+        <dict>
+            <key>cell</key><string>PSSliderCell</string>
+            <key>label</key><string>分屏默认大小（%）</string>
+            <key>key</key><string>DefaultSplitSizePercent</string>
+            <key>defaults</key><string>local.notifybubbles</string>
+            <key>default</key><real>70</real>
+            <key>min</key><real>30</real>
+            <key>max</key><real>100</real>
+            <key>showValue</key><true/>
+        </dict>
 		<dict>
 			<key>cell</key>
 			<string>PSButtonCell</string>

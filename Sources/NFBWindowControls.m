@@ -1,4 +1,5 @@
 #import "NFBWindowControls.h"
+#import "NFBDefaultSplitScale.h"
 #import "NFBSplitCoordinator.h"
 #import "NFBKeyboard.h"
 #import "NFBSystemDesktop.h"
@@ -17,6 +18,8 @@
 static __weak UIView *lastWindow;
 static NSString *lastApp;
 static NSUInteger placementGeneration;
+// Weak keys: one initial scale per actual Open window, never retain closed panes.
+static NSHashTable<UIView *> *initiallyPlacedWindows;
 static id currentWindow(void) {
     return NFBCurrentWindowState().floatingWindow;
 }
@@ -220,6 +223,11 @@ static double visualScale(UIView *window) {
     @try { return ((double (*)(id, SEL))objc_msgSend)(window, getter); }
     @catch (__unused NSException *exception) { return NAN; }
 }
+static double NFBDefaultSplitScale(void) {
+    id value=CFBridgingRelease(CFPreferencesCopyAppValue(CFSTR("DefaultSplitSizePercent"),CFSTR("local.notifybubbles")));
+    double percent=[value respondsToSelector:@selector(doubleValue)] ? [value doubleValue] : 70;
+    return NFBDefaultSplitScaleForPercent(percent);
+}
 static NSTimeInterval NFBPlacementWindow(void) {
     id value = CFBridgingRelease(CFPreferencesCopyAppValue(CFSTR("SplitPlacementWindow"),
         CFSTR("local.notifybubbles")));
@@ -243,6 +251,10 @@ void NFBObserveSplitPlacement(NSString *app) {
         UIView *view = object;
         if (lastWindow == view && [lastApp isEqual:app]) return;
         lastWindow = view; lastApp = [app copy];
+        if (!initiallyPlacedWindows) initiallyPlacedWindows=[NSHashTable weakObjectsHashTable];
+        if ([initiallyPlacedWindows containsObject:view]) return;
+        double desiredScale=NFBDefaultSplitScale();
+        __block BOOL applied=NO;
         NSUInteger generation = ++placementGeneration;
         __weak UIView *weakWindow = view;
         // Apply the placement immediately: the window should already be in its
@@ -258,12 +270,16 @@ void NFBObserveSplitPlacement(NSString *app) {
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay * NSEC_PER_SEC)),
                        dispatch_get_main_queue(), ^{
                 UIView *window = weakWindow;
+            if (applied) return;
             // Placement follows the actual current window, not the rail fallback.
             NSInteger scene = orientationOf(window, @"sceneOrientation");
             NSInteger container = orientationOf(window, @"containerOrientation");
-            if (scene == 3 || scene == 4 || container == 3 || container == 4) return;
+            if (scene!=1 && scene!=2) return;
+            if (container!=1 && container!=2) return;
+            if (boolStateOf(window,@"miniWindowModeEnabled")!=0 ||
+                boolStateOf(window,@"isTransitioningFromMiniMode")!=0) return;
             // Open owns portrait geometry while typing. A queued launch retry
-            // must not restore 0.86/bottom placement after keyboard adaptation.
+            // must not restore default/bottom placement after keyboard adaptation.
             if (NFBKeyboardVisible()) {
                 NFBDebugLog(@"placement: deferred %@ while keyboard visible", app);
                 return;
@@ -285,8 +301,8 @@ void NFBObserveSplitPlacement(NSString *app) {
                     strcmp([syncSig getArgumentTypeAtIndex:2], @encode(BOOL)) == 0;
                 // Idempotent: only ask for the scale when it differs, so a retry
                 // does not restart TrollOpen's own resize animation.
-                BOOL alreadyScaled = fabs(visualScale(window) - 0.86) < 0.005;
-                if (!alreadyScaled) ((void (*)(id, SEL, double))objc_msgSend)(window, scale, 0.86);
+                BOOL alreadyScaled = fabs(visualScale(window) - desiredScale) < 0.005;
+                if (!alreadyScaled) ((void (*)(id, SEL, double))objc_msgSend)(window, scale, desiredScale);
                 if (canSync) ((void (*)(id, SEL, BOOL))objc_msgSend)(window, sync, YES);
                 [window setNeedsLayout]; [window layoutIfNeeded];
                 UIView *parent = window.superview;
@@ -299,7 +315,10 @@ void NFBObserveSplitPlacement(NSString *app) {
                 center.x += CGRectGetMinX(area) - CGRectGetMinX(frame);
                 center.y += CGRectGetMaxY(area) - CGRectGetMaxY(frame);
                 window.center = center;
-                NFBDebugLog(@"placement: %@ requested scale=0.86 frame=%@", app, NSStringFromCGRect(window.frame));
+                // A successful native layout consumes launch placement. Later
+                // keyboard rechecks or switching back cannot overwrite user size.
+                applied=YES; [initiallyPlacedWindows addObject:window];
+                NFBDebugLog(@"placement: %@ requested scale=%.2f frame=%@", app, desiredScale, NSStringFromCGRect(window.frame));
             } @catch (NSException *exception) { NFBDebugLog(@"placement: %@", exception); }
         });
         }
