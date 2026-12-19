@@ -271,6 +271,41 @@ static const NSTimeInterval NFBPlacementStep = 0.1;
 void NFBResetSplitPlacement(void) {
     lastApp = nil; lastWindow = nil; placementGeneration++;
 }
+// Debug-only bounded observations; never write geometry or recognizer state.
+static void NFBAuditWindow(UIView *target, NSString *phase) {
+    if (!NFBDebugLoggingEnabled() || !target.window) return;
+    @try {
+        UIWindow *host=target.window;
+        UIGestureRecognizer *pan=NFBCheckedObject(target,@"activePanGesture");
+        NSInteger state=[pan isKindOfClass:UIGestureRecognizer.class] ? pan.state : -1;
+        NFBDebugLog(@"placement-audit: phase=%@ app=%@ target=%p host=%p scene=%ld container=%ld mini=%ld transition=%ld pan=%ld scale=%.3f keyboard=%d",
+            phase,appOfWindow(target),target,host,(long)orientationOf(target,@"sceneOrientation"),
+            (long)orientationOf(target,@"containerOrientation"),(long)boolStateOf(target,@"miniWindowModeEnabled"),
+            (long)boolStateOf(target,@"isTransitioningFromMiniMode"),(long)state,visualScale(target),NFBKeyboardVisible());
+        NSUInteger depth=0;
+        for (UIView *node=target; node && depth<12; node=node.superview,++depth) {
+            NFBDebugLog(@"placement-chain: phase=%@ target=%p depth=%lu node=%p class=%@ parent=%p frame=%@ bounds=%@ center=%@ hostRect=%@ transform=%@ layerTransform=%@ hidden=%d alpha=%.2f animations=%@",
+                phase,target,(unsigned long)depth,node,NSStringFromClass(node.class),node.superview,
+                NSStringFromCGRect(node.frame),NSStringFromCGRect(node.bounds),NSStringFromCGPoint(node.center),
+                NSStringFromCGRect([node convertRect:node.bounds toView:host]),NSStringFromCGAffineTransform(node.transform),
+                [NSValue valueWithCATransform3D:node.layer.transform],node.hidden,node.alpha,node.layer.animationKeys);
+            if (node==host) break;
+        }
+    } @catch (NSException *error) { NFBDebugLog(@"placement-audit: exception=%@",error.name); }
+}
+static void NFBTracePlacementResult(UIView *view, NSString *app, NSUInteger operation) {
+    if (!NFBDebugLoggingEnabled()) return;
+    (void)app;
+    NFBAuditWindow(view,@"initial-written");
+    __weak UIView *weakView=view;
+    for (NSNumber *seconds in @[@0.15,@0.4,@0.8,@1.5,@2.0]) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(seconds.doubleValue*NSEC_PER_SEC)),dispatch_get_main_queue(),^{
+            UIView *target=weakView;
+            if (!target || operation!=NFBSplitCoordinator.shared.operationEpoch) return;
+            NFBAuditWindow(target,[NSString stringWithFormat:@"initial+%@",seconds]);
+        });
+    }
+}
 void NFBObserveSplitPlacement(NSString *app) {
     if (!NSThread.isMainThread) return;
     if (!app.length) { NFBResetSplitPlacement(); return; }
@@ -344,6 +379,7 @@ void NFBObserveSplitPlacement(NSString *app) {
                 center.x += CGRectGetMinX(area) - CGRectGetMinX(frame);
                 center.y += CGRectGetMaxY(area) - CGRectGetMaxY(frame);
                 window.center = center;
+                NFBTracePlacementResult(window,app,operation);
                 initialApplied=YES;
                 [completedInitialPlacement addObject:window];
                 NFBDebugLog(@"placement: %@ requested scale=0.86 frame=%@", app, NSStringFromCGRect(window.frame));
@@ -860,6 +896,15 @@ BOOL NFBApplyMovieObservation(BOOL enabled, NFBOpenWindowObservation *observatio
                 // Model values become the destination immediately. An identical
                 // settling recheck does not restart the animation; a changed
                 // destination continues from the current presentation state.
+                NFBAuditWindow(view,@"movie-before");
+                if (moviePortrait) NFBAuditWindow(moviePortrait,@"movie-lower");
+                if (NFBDebugLoggingEnabled()) {
+                    __weak UIView *auditUpper=view;
+                    NSUInteger auditOperation=NFBSplitCoordinator.shared.operationEpoch;
+                    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(0.4*NSEC_PER_SEC)),dispatch_get_main_queue(),^{
+                        if (auditOperation==NFBSplitCoordinator.shared.operationEpoch) NFBAuditWindow(auditUpper,@"movie+0.4");
+                    });
+                }
                 void (^apply)(void) = ^{ view.transform = destination; view.center = target; };
                 if (record.moved && !UIAccessibilityIsReduceMotionEnabled()) {
                     [UIView animateWithDuration:0.28 delay:0
