@@ -1,6 +1,5 @@
 #import "NFBWindowControls.h"
 #import "NFBSplitCoordinator.h"
-#import "NFBDesktopHost.h"
 #import "NFBKeyboard.h"
 #import "NFBSystemDesktop.h"
 #import "NFBTrollOpen.h"
@@ -31,8 +30,6 @@ CGRect NFBSplitFrameInView(UIView *root) {
             CGRect frame = [view convertRect:view.bounds toView:root];
             return frame;
         }
-        UIView *manualAnchor = NFBDesktopIndependentAnchor();
-        if (manualAnchor.window) return [manualAnchor convertRect:manualAnchor.bounds toView:root];
         return CGRectNull;
     } @catch (__unused NSException *exception) { return CGRectNull; }
 }
@@ -146,7 +143,7 @@ static UIView *attachmentWindow(void) {
     } @catch (NSException *exception) { NFBDebugLog(@"attachment lookup: %@", exception); return nil; }
 }
 UIView *NFBDesktopActionWindow(void) {
-    return attachmentWindow() ?: NFBDesktopIndependentAnchor();
+    return attachmentWindow();
 }
 CGRect NFBWindowFrameInView(UIView *window, UIView *root) {
     if (!NSThread.isMainThread || !root.window || !window) return CGRectNull;
@@ -154,7 +151,7 @@ CGRect NFBWindowFrameInView(UIView *window, UIView *root) {
     @catch (__unused NSException *exception) { return CGRectNull; }
 }
 NSString *NFBSplitAttachmentApp(void) {
-    @try { return appOfWindow(attachmentWindow()) ?: (NFBDesktopIndependentAnchor() ? NFBSystemDesktopBundleID : nil); }
+    @try { return appOfWindow(attachmentWindow()); }
     @catch (__unused NSException *exception) { return nil; }
 }
 void NFBObserveSplitSwitch(NSString *app, BOOL enabled) {

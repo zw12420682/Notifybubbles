@@ -1,6 +1,5 @@
 #import "NFBSplitCoordinator.h"
 #import "NFBWindowControls.h"
-#import "NFBDesktopHost.h"
 #import "NFBWindowState.h"
 #import "NFBTrollOpen.h"
 #import "NFBInterfaces.h"
@@ -18,7 +17,6 @@
     snapshot.lowerFrame=NFBSplitFrameInView(root);
     NFBOpenWindowObservation *observation=NFBCaptureOpenWindows();
     snapshot.rootSize=root.bounds.size;
-    snapshot.desktopSessionIdentifier=NFBDesktopSessionIdentifier();
     if (!root.window || !observation.classAvailable || !observation.sceneAvailable)
         snapshot.status=NFBSplitSnapshotUnknown;
     else if (snapshot.lowerApp.length && !CGRectIsNull(snapshot.lowerFrame) && !CGRectIsEmpty(snapshot.lowerFrame))
@@ -43,10 +41,6 @@
         NFBInvalidateWindowState(); return YES;
     } @catch (__unused NSException *error) { return NO; }
 }
-- (void)closeDesktop { NFBCloseDesktopSplit(); }
-- (BOOL)replaceWindowWithDesktop:(UIView *)window { return NFBReplaceSplitWithDesktop(window); }
-- (BOOL)desktopActive { return NFBDesktopSplitActive(); }
-- (NSUInteger)desktopSessionIdentifier { return NFBDesktopSessionIdentifier(); }
 @end
 
 id<NFBSplitBackend> NFBCreateOpenSplitBackend(void) { return [NFBOpenSplitBackend new]; }

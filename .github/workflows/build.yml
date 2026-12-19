@@ -15,7 +15,7 @@ name: Build DEB (rootless + roothide)
 on:
   workflow_dispatch:
   push:
-    branches: [feat/lite-open-native]
+    branches: [feat/lite-native-multiscreen]
     paths-ignore: ['**.md']
 
 permissions:
@@ -82,8 +82,6 @@ jobs:
         run: |
           python3 scripts/test_home_swipe.py
           python3 scripts/test_home_swipe_simulator.py
-      - name: Test desktop view transfer and restoration in iOS simulator
-        run: python3 scripts/test_desktop_simulator.py
       - name: Test independent state restoration
         run: |
           xcrun --sdk macosx clang -fobjc-arc -fmodules -Wall -Wextra -Werror \
@@ -101,6 +99,7 @@ jobs:
       - name: Test Lite scope and preserved interactions
         run: |
           python3 scripts/test_lite_scope.py
+          python3 scripts/test_native_multi.py
           python3 scripts/test_interaction_edges.py
           python3 scripts/test_settings_layout.py
           python3 scripts/test_lock_hidden.py

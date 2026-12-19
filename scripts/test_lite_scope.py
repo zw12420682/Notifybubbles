@@ -6,9 +6,10 @@ for path in (r/'Sources').glob('*'):
  for token in ('movieActive','NFBMovie','applyMovieEnabled','movieParked','movieBackdrops','NFBSplitPlanMovie','scheduleDesktopAfterCleanup'):
   assert token not in text,(path.name,token)
 assert not (r/'Sources/NFBWindowLease.m').exists()
+assert not (r/'Sources/NFBDesktopHost.m').exists()
 assert not (r/'Sources/NFBMovieGeometryPolicy.h').exists()
 m=(r/'Sources/NFBManager.m').read_text();c=(r/'Sources/NFBSplitCoordinator.m').read_text()
-for token in ('NFBConfigureHomeSwipeClose','NFBStowCanBegin','rotateWindow:target','replaceWindowWithDesktop:target','NFBPlanRail'):
+for token in ('NFBConfigureHomeSwipeClose','NFBStowCanBegin','rotateWindow:target','NFBEnableOpenMultiScreen','NFBPlanRail'):
  assert token in m,token
 assert 'self.generation++; self.operationEpoch++;' in c
 w=(r/'Sources/NFBWindowControls.m').read_text()

@@ -31,7 +31,6 @@ extern id<NFBSplitBackend> NFBCreateOpenSplitBackend(void);
     // Lock/disable takes precedence, without scheduling any unlock recovery.
     if (!enabled || locked) {
         self.snapshot=nil;
-        [self.backend closeDesktop];
         self.phase=locked ? NFBSplitPhaseLocked : NFBSplitPhaseDisabled;
     }
 }
@@ -72,13 +71,12 @@ extern id<NFBSplitBackend> NFBCreateOpenSplitBackend(void);
     NSUInteger generation=self.generation, operation=self.operationEpoch;
     id<NFBSplitBackend> backend=self.backend;
     NSString *scene=[backend sceneIdentity];
-    NSUInteger desktop=[backend desktopSessionIdentifier];
     __weak NFBSplitCoordinator *weakSelf=self;
     [self enqueueKeyboardCheck:^{
         NFBSplitCoordinator *core=weakSelf;
         if (!core || core.generation!=generation || core.operationEpoch!=operation || core.backend!=backend ||
             !core.enabled || core.locked || core.keyboard ||
-            ![[backend sceneIdentity] isEqualToString:scene] || [backend desktopSessionIdentifier]!=desktop) return;
+            ![[backend sceneIdentity] isEqualToString:scene]) return;
         [backend restorePortraitPlacement];
     } after:MAX(0,MIN(0.5,delay))];
 }
@@ -98,19 +96,13 @@ extern id<NFBSplitBackend> NFBCreateOpenSplitBackend(void);
     return [self.backend fullscreenCurrentWindow];
 }
 - (BOOL)rotateWindow:(UIView *)window {
-    if (!self.enabled || self.locked || self.updating || !window || [self.backend desktopActive]) return NO;
+    if (!self.enabled || self.locked || self.updating || !window) return NO;
     [self beginUserWindowOperation];
     return [self.backend rotateWindow:window];
 }
-- (BOOL)replaceWindowWithDesktop:(UIView *)window {
-    if (!self.enabled || self.locked || self.updating) return NO;
-    [self beginUserWindowOperation];
-    return [self.backend replaceWindowWithDesktop:window];
-}
-- (void)closeDesktop { [self beginUserWindowOperation]; [self.backend closeDesktop]; }
 - (BOOL)installBackend:(id<NFBSplitBackend>)backend {
     NSAssert(NSThread.isMainThread,@"split coordinator is main-queue only");
-    if (!backend || self.updating || [self.backend desktopActive] || self.enabled) return NO;
+    if (!backend || self.updating || self.enabled) return NO;
     self.backend=backend; self.identity=nil; self.snapshot=nil; self.generation++;
     return YES;
 }

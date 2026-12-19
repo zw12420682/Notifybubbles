@@ -11,7 +11,6 @@ typedef NS_ENUM(NSUInteger, NFBSplitSnapshotStatus) {
 @property(nonatomic,weak) UIView *lowerWindow;
 @property(nonatomic) CGRect lowerFrame;
 @property(nonatomic) CGSize rootSize;
-@property(nonatomic) NSUInteger desktopSessionIdentifier;
 @property(nonatomic) NFBSplitSnapshotStatus status;
 @end
 
@@ -23,10 +22,6 @@ typedef NS_ENUM(NSUInteger, NFBSplitSnapshotStatus) {
 - (BOOL)closeCurrentWindow;
 - (BOOL)fullscreenCurrentWindow;
 - (BOOL)rotateWindow:(UIView *)window;
-- (void)closeDesktop;
-- (BOOL)replaceWindowWithDesktop:(UIView *)window;
-- (BOOL)desktopActive;
-- (NSUInteger)desktopSessionIdentifier;
 @end
 
 typedef NS_ENUM(NSUInteger, NFBSplitPhase) {
@@ -46,8 +41,6 @@ typedef NS_ENUM(NSUInteger, NFBSplitPhase) {
 - (void)schedulePortraitRestoreAfter:(NSTimeInterval)delay;
 - (NFBSplitSnapshot *)captureLayoutInView:(UIView *)root;
 - (BOOL)keyboardRailFitsSnapshot:(NFBSplitSnapshot *)snapshot;
-- (BOOL)replaceWindowWithDesktop:(UIView *)window;
-- (void)closeDesktop;
 - (void)beginUserWindowOperation;
 - (BOOL)closeCurrentWindow;
 - (BOOL)fullscreenCurrentWindow;

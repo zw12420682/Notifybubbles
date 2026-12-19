@@ -1,5 +1,5 @@
 #import "NFBRailScrolling.h"
-#import "NFBDesktopHost.h"
+#import "NFBOpenMultiScreen.h"
 #import "NFBHotspot.h"
 #import "NFBSystemDesktop.h"
 #import "NFBOpenConsole.h"
@@ -580,7 +580,6 @@ static const CFTimeInterval kTickReconcileInterval = 2.0;
     [favoriteOrder addObjectsFromArray:selected.array];
     self.favoriteApps = favoriteOrder.array;
     if (!self.enabled) {
-        [NFBSplitCoordinator.shared closeDesktop];
         NFBSetCaptureHidden(self.window.rootViewController.view, NO);
         [self.timer invalidate]; self.timer = nil; [self clear];
     } else { [self startTimer]; [self tick]; }
@@ -898,7 +897,7 @@ static NSString *NFBFrontmostAppID(void) {
 
 - (BOOL)railStowEligible {
     return NFBStowCanBegin(self.enabled,[self isLocked],NFBCurrentWindowState().home,
-        self.splitLayout || NFBDesktopSplitActive(),self.railFullyStowed);
+        self.splitLayout,self.railFullyStowed);
 }
 - (void)enterRailStow {
     if (![self railStowEligible]) return;
@@ -981,7 +980,13 @@ static NSString *NFBFrontmostAppID(void) {
             self.desktopActionTouchTarget = nil;
             if (!target || target != self.desktopActionTarget || target != NFBDesktopActionWindow()) { [self refresh]; return; }
             if (![self acceptGestureForKey:@"desktopAction"]) return;
-            if (![NFBSplitCoordinator.shared replaceWindowWithDesktop:target]) [self showOpenNotice:NFBDesktopSplitError()];
+            __weak NFBManager *weakSelf=self;
+            NFBEnableOpenMultiScreen(^(BOOL success, NSString *message){
+                (void)success;
+                NFBManager *manager=weakSelf;
+                if (!manager) return;
+                [manager showOpenNotice:message]; [manager refresh];
+            });
             [self refresh];
             return;
         }
@@ -990,8 +995,7 @@ static NSString *NFBFrontmostAppID(void) {
             self.desktopActionTouchTarget = nil;
             if (!target || target != self.desktopActionTarget || target != NFBDesktopActionWindow()) { [self refresh]; return; }
             if (![self acceptGestureForKey:@"desktopConsole"]) return;
-            [NFBSplitCoordinator.shared closeDesktop];
-            if (!NFBOpenNativeConsole()) [self showOpenNotice:@"Open 控制台入口不可用，请确认使用适配的定制版 1.3.7"];
+                if (!NFBOpenNativeConsole()) [self showOpenNotice:@"Open 控制台入口不可用，请确认使用适配的定制版 1.3.7"];
             [self refresh];
             return;
         }
@@ -1053,7 +1057,7 @@ static NSString *NFBFrontmostAppID(void) {
         return;
     }
     if (gesture.state!=UIGestureRecognizerStateEnded || gesture.direction!=UISwipeGestureRecognizerDirectionUp ||
-        !self.enabled || [self isLocked] || self.desktopActionToggle || NFBDesktopSplitActive() ||
+        !self.enabled || [self isLocked] || self.desktopActionToggle ||
         !target || target!=self.desktopActionTarget || target!=NFBDesktopActionWindow()) return;
     if (![self acceptGestureForKey:@"desktopRotateUp"]) return;
     if (![NFBSplitCoordinator.shared rotateWindow:target])
@@ -1089,8 +1093,8 @@ static NSString *NFBFrontmostAppID(void) {
         button.imageView.image = [UIImage systemImageNamed:@"house.fill"];
         button.imageView.tintColor = UIColor.systemGreenColor;
         button.imageView.backgroundColor = UIColor.secondarySystemBackgroundColor;
-        button.accessibilityLabel = @"显示桌面 / Open 控制台";
-        button.accessibilityHint = @"单击显示桌面，上划旋转 App，长按打开 Open 控制台";
+        button.accessibilityLabel = @"开启 Open 多屏 / Open 控制台";
+        button.accessibilityHint = @"单击开启 Open 多屏，已开启则保持；上划旋转 App，长按打开 Open 控制台";
         self.desktopActionTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(desktopActionTapped:)];
         self.desktopActionTap.delegate = self;
         self.desktopActionUpSwipe=[[UISwipeGestureRecognizer alloc] initWithTarget:self action:@selector(desktopActionUpSwiped:)];
@@ -1140,8 +1144,8 @@ static NSString *NFBFrontmostAppID(void) {
         button.accessibilityHint = self.edgeExpanded ? @"单击收起图标列；上滑完全收纳，长按清后台"
                                                      : @"单击或左滑展开；上滑完全收纳，长按清后台";
     } else {
-        button.accessibilityLabel = @"显示桌面 / Open 控制台";
-        button.accessibilityHint = @"单击显示桌面，上划旋转 App，长按打开 Open 控制台";
+        button.accessibilityLabel = @"开启 Open 多屏 / Open 控制台";
+        button.accessibilityHint = @"单击开启 Open 多屏，已开启则保持；上划旋转 App，长按打开 Open 控制台";
     }
     if (button.imageView.image != glyph) button.imageView.image = glyph;
     if (!CGColorEqualToColor(button.imageView.tintColor.CGColor, tint.CGColor)) button.imageView.tintColor = tint;
@@ -1299,7 +1303,7 @@ static NSString *NFBFrontmostAppID(void) {
     NSString *currentApp = NFBTrollVisibleApp();
     // Orientation can change while app identity and window frame stay the same.
     NSString *switchApp = [self.retracting containsObject:currentApp ?: @""] ? nil : currentApp;
-    NFBObserveSplitSwitch(switchApp, self.enabled && self.closePreviousSplit);
+    NFBObserveSplitSwitch(switchApp, self.enabled && self.closePreviousSplit && !NFBOpenMultiScreenEnabled());
     CGRect frame = [self splitFrameProbe:NULL];
     BOOL sameFrame = CGRectEqualToRect(frame, self.observedSplitFrame) ||
         (CGRectIsNull(frame) && CGRectIsNull(self.observedSplitFrame));
@@ -1386,8 +1390,6 @@ static NSString *NFBFrontmostAppID(void) {
     NFBWindowState *tickWindow = NFBCurrentWindowState();
     long tickUnread = 0;
     for (NSString *appID in self.store.appIDs) tickUnread += (long)[self.store countForApp:appID];
-    NSString *desktopFailure = NFBConsumeDesktopSplitFailure();
-    if (desktopFailure.length) [self showOpenNotice:desktopFailure];
     if (self.pendingRecord) {
         NSString *front = NFBFrontmostAppID();
         if (![self isLocked] && [front isEqual:self.pendingRecord.appID]) {
@@ -1631,7 +1633,6 @@ static NSString *NFBFrontmostAppID(void) {
     if (button.imageView.image != resolved) button.imageView.image = resolved;
 }
 - (void)updatePrivacy {
-    NFBObserveHomeWidgetLockDiagnostics([self isLocked], self.enabled);
     NFBUpdateArcOverlay(self.enabled && ![self isLocked]);
     [NFBSplitCoordinator.shared updateEnabled:self.enabled locked:[self isLocked]
         keyboard:NFBKeyboardVisible()];
@@ -1883,7 +1884,7 @@ static NSString *NFBFrontmostAppID(void) {
     }
     NSString *floatingApp = NFBTrollVisibleApp();
     if ([self.retracting containsObject:floatingApp ?: @""]) floatingApp = nil;
-    NFBObserveSplitSwitch(floatingApp, self.closePreviousSplit);
+    NFBObserveSplitSwitch(floatingApp, self.closePreviousSplit && !NFBOpenMultiScreenEnabled());
     NFBObserveSplitPlacement(floatingApp);
     // An attachment fallback is layout-only: do not treat it as an app switch.
     NFBSplitSnapshot *layoutSnapshot=[splitCore captureLayoutInView:self.window.rootViewController.view];
@@ -2146,13 +2147,8 @@ static NSString *NFBFrontmostAppID(void) {
         splitFrame = self.lastSplitFrame;
     }
     BOOL attached = floatingApp.length && !CGRectIsNull(splitFrame) && !CGRectIsEmpty(splitFrame);
-    // Position gates both our presentation and Open's edge suppression.
-    BOOL validSplit = !CGRectIsNull(splitFrame) && !CGRectIsEmpty(splitFrame);
-    const CGFloat cornerTolerance = 4.0;
-    BOOL atBottomLeft = validSplit &&
-        fabs(CGRectGetMinX(splitFrame) - CGRectGetMinX(bounds)) <= cornerTolerance &&
-        fabs(CGRectGetMaxY(splitFrame) - CGRectGetMaxY(bounds)) <= cornerTolerance;
-    BOOL hideForPosition = floatingApp.length && !atBottomLeft;
+    // Split rail follows native windows anywhere; stow/lock/keyboard rules remain.
+    BOOL hideForPosition = NO;
     root.userInteractionEnabled = !hideForPosition;
     CGFloat visibility = hideForPosition ? 0 : 1;
     if (root.alpha != visibility) {
@@ -3021,7 +3017,7 @@ static NSString *NFBFrontmostAppID(void) {
         self.nfbUpSwipeStartedOnStowArrow=NO;
         self.desktopRotateTouchTarget=self.desktopActionTarget;
         return self.enabled && ![self isLocked] && !self.desktopActionToggle &&
-            [self desktopActionMode]==NFBActionModeSplit && !NFBDesktopSplitActive() &&
+            [self desktopActionMode]==NFBActionModeSplit &&
             self.desktopRotateTouchTarget!=nil;
     }
     if (gesture == self.backgroundUnfoldSwipe) {
@@ -3100,7 +3096,6 @@ static NSString *NFBFrontmostAppID(void) {
     [self touchColumn];
     if (self.pendingRecord && [self.pendingRecord.appID isEqual:button.appID]) return;
     if (![self acceptGestureForKey:button.appID ?: @"tap"]) return;
-    [NFBSplitCoordinator.shared closeDesktop];
     self.generations[button.appID] = @([self.generations[button.appID] unsignedIntegerValue] + 1);
     [self.closingApps removeObject:button.appID];
     button.opening = YES;

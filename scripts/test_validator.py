@@ -30,7 +30,7 @@ for case in cases:
             p=project/'.github/workflows/build.yml'
             p.write_text(p.read_text(encoding='utf-8').replace('Tests/StateLedgerTests.m','Tests/UnrelatedTests.m'),encoding='utf-8',newline='\n')
         if case=='old_simulator':
-            p=project/'scripts/test_desktop_simulator.py'
+            p=project/'scripts/test_home_swipe_simulator.py'
             p.write_text(p.read_text(encoding='utf-8').replace('NFBInterfaces.m','OldInterfaces.m'),encoding='utf-8',newline='\n')
         if case=='old_foundation':
             p=project/'.github/workflows/build.yml'
