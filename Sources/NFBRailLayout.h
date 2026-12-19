@@ -136,7 +136,7 @@ static inline NFBRailPlan NFBPlanRail(double screenWidth, double screenHeight,
         double y = fmax(safe.top, CGRectGetMinY(splitFrame));
         double bottom = fmin(screenHeight - safe.bottom, CGRectGetMaxY(splitFrame));
         if (isfinite(y) && isfinite(bottom) && bottom - y >= side) height = fmax(1, bottom - y);
-        double x = NFBContainedRailX(CGRectGetMaxX(splitFrame) + splitGap, screenWidth, railWidth, screenMargin);
+        double x = plainX; // Pin to physical screen edge, never to the moving pane.
         if (isfinite(x)) rail = CGRectMake(x, y, railWidth, height);
     }
 

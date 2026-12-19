@@ -26,7 +26,11 @@ static void NFBRunMultiTests(void (^done)(NSString *)) {
                 nfbMultiSupported=NO;
                 NFBEnableOpenMultiScreen(^(BOOL unknown,NSString *reason){
                     (void)reason;
-                    done(!unknown && nfbMultiToggles==1 ? @"PASS" : @"unknown native state toggled mode");
+                    if (unknown || nfbMultiToggles!=1) { done(@"unknown native state toggled mode");return; }
+                    nfbMultiSupported=YES; nfbMultiActive=NO;
+                    NFBRefreshOpenMultiScreenState(^{
+                        done(!NFBOpenMultiScreenEnabled() && nfbMultiToggles==1 ? @"PASS" : @"external exit did not synchronize");
+                    });
                 });
             });
         });

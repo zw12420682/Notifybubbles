@@ -15,7 +15,7 @@ name: Build DEB (rootless + roothide)
 on:
   workflow_dispatch:
   push:
-    branches: [feat/lite-native-multiscreen]
+    branches: [feat/lite-multi-rail-state]
     paths-ignore: ['**.md']
 
 permissions:
@@ -100,6 +100,7 @@ jobs:
         run: |
           python3 scripts/test_lite_scope.py
           python3 scripts/test_native_multi.py
+          python3 scripts/test_multi_rail_state.py
           python3 scripts/test_interaction_edges.py
           python3 scripts/test_settings_layout.py
           python3 scripts/test_lock_hidden.py

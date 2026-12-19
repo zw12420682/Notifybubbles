@@ -1388,6 +1388,10 @@ static NSString *NFBFrontmostAppID(void) {
     // cached across ticks.
     NFBInvalidateWindowState();
     NFBWindowState *tickWindow = NFBCurrentWindowState();
+    if (self.enabled && ![self isLocked]) {
+        __weak NFBManager *weakSelf=self;
+        NFBRefreshOpenMultiScreenState(^{ [weakSelf setNeedsRefresh]; });
+    }
     long tickUnread = 0;
     for (NSString *appID in self.store.appIDs) tickUnread += (long)[self.store countForApp:appID];
     if (self.pendingRecord) {
@@ -2074,6 +2078,19 @@ static NSString *NFBFrontmostAppID(void) {
         self.window.rootViewController.view.userInteractionEnabled = NO;
         self.layoutRecording = NO;
         self.lastRefreshIncomplete = YES;
+        return;
+    }
+    // Multiwindow belongs to Open. Hide the whole plugin window including the
+    // separate stow handle; do not mutate the user's expanded/stowed state.
+    if (NFBOpenMultiScreenEnabled()) {
+        ++self.columnSlideToken;
+        self.columnSliding=NO;
+        [self.window.rootViewController.view.layer removeAllAnimations];
+        NFBUpdateOpenEdgeSplitIconsVisible(NO);
+        self.window.hidden=YES;
+        self.window.rootViewController.view.userInteractionEnabled=NO;
+        self.layoutRecording=NO;
+        self.lastRefreshIncomplete=YES;
         return;
     }
     // Keyboard avoidance must use the REAL current portrait frame, before

@@ -141,11 +141,9 @@ int main(void) {
     }
     check(split.rail.origin.y <= 422 + (844 - 422) - 62, "split rail inside the window");
     check(CGRectGetMaxY(split.rail) <= 844 - 34 + 0.51, "split rail inside the safe area");
-    // The split column keeps the split's own right edge (window edge + gap), but
-    // is pulled inside the screen when the window leaves too little room:
-    // x = min(windowMaxX + 4, screenWidth - railWidth - 4).
-    close_(split.rail.origin.x, NFBContainedRailX(CGRectGetMaxX(splitFrame) + 4, W,
-            CGRectGetWidth(split.rail), 4), "split rail uses the contained x helper");
+    // Horizontal placement belongs to the screen, never the moving pane.
+    close_(split.rail.origin.x, NFBPlainRailFrameX(W,CGRectGetWidth(split.rail),4),
+            "split rail stays pinned to screen edge");
     check(CGRectGetMaxX(split.rail) <= W - 4 + 0.51, "split rail stays on screen");
     check(split.favoritesVisible && split.favoriteHeight > 0, "split favorites visible");
     check(!split.parked, "split column never parks");
@@ -210,7 +208,8 @@ int main(void) {
     // 2 * margin + 7 before the edge (see NFBPlainRailFrameX).
     close_(col.rail.origin.x, NFBPlainRailFrameX(W, CGRectGetWidth(col.rail), 4),
             "fullscreen column hugs the right edge");
-    check(col.rail.origin.x > split.rail.origin.x, "fullscreen column is not at the split window");
+    close_(split.rail.origin.x,NFBPlainRailFrameX(W,CGRectGetWidth(split.rail),4),
+            "split and fullscreen columns independently pin to screen edge");
     check(CGRectGetWidth(col.rail) < 80 && CGRectGetHeight(col.rail) > CGRectGetWidth(col.rail),
           "fullscreen column is a column, not a bar");
     check(col.parked, "collapsed column with no notifications parks");

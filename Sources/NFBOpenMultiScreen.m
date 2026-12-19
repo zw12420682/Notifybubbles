@@ -64,3 +64,32 @@ void NFBEnableOpenMultiScreen(void (^completion)(BOOL,NSString *)) {
         });
     } @catch (__unused NSException *error) { finish(NO,@"Open 多屏查询失败，未切换"); }
 }
+
+static BOOL NFBMultiRefreshPending;
+static NSTimeInterval NFBMultiLastRefresh;
+static NSUInteger NFBMultiRefreshToken;
+void NFBRefreshOpenMultiScreenState(void (^changed)(void)) {
+    if (!NSThread.isMainThread || NFBMultiRequestPending || !NFBMultiUnlocked()) return;
+    NSTimeInterval now=NSProcessInfo.processInfo.systemUptime;
+    if (NFBMultiRefreshPending || now-NFBMultiLastRefresh<0.5) return;
+    id bridge=NSClassFromString(@"TOJBBarGestureBridge");
+    if (!NFBMultiBridgeCompatible(bridge)) return;
+    NFBMultiLastRefresh=now; NFBMultiRefreshPending=YES;
+    NSUInteger token=++NFBMultiRefreshToken, operation=NFBMultiRequestToken;
+    void (^finish)(void)=^{ if (token==NFBMultiRefreshToken) NFBMultiRefreshPending=NO; };
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,3*NSEC_PER_SEC),dispatch_get_main_queue(),^{
+        if (token==NFBMultiRefreshToken && NFBMultiRefreshPending) {
+            NFBMultiRefreshPending=NO; ++NFBMultiRefreshToken;
+        }
+    });
+    @try { NFBQueryMulti(bridge,^(BOOL supported,BOOL active){
+        dispatch_async(dispatch_get_main_queue(),^{
+            if (token!=NFBMultiRefreshToken || !NFBMultiRefreshPending) return;
+            finish();
+            if (!supported || !NFBMultiUnlocked() || NFBMultiRequestPending || operation!=NFBMultiRequestToken) return;
+            BOOL different=NFBMultiKnownEnabled!=active;
+            NFBMultiKnownEnabled=active;
+            if (different && changed) changed();
+        });
+    }); } @catch (__unused NSException *error) { finish(); }
+}
