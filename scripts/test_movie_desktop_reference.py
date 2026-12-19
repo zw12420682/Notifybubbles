@@ -9,5 +9,6 @@ print('PASS: stable movie pane used independently of transient portrait, includi
 keyboard=s[b:s.index('movieLowerScreen =',b)]
 assert 'if (moviePortrait.window)' in keyboard
 assert 'convertRect:moviePortrait.bounds toView:parent' in keyboard
-assert 'if (NFBMovieValidLower(keyboardLower,area)) lower=keyboardLower;' in keyboard
+assert 'lower=record.fitLowerFrame;' in keyboard
+assert 'record.fitLowerWindow==moviePortrait' in keyboard
 assert 'movieDesktopAnchor.frame' not in keyboard

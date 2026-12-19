@@ -494,6 +494,11 @@ BOOL NFBCloseCurrentSplit(void) {
 @property(nonatomic) NSInteger containerOrientation;
 @property(nonatomic, weak) UIView *parent;
 
+// Lower geometry belongs to this upper record's parent coordinate space.
+@property(nonatomic,weak) UIView *fitLowerWindow, *fitLowerParent;
+@property(nonatomic,weak) UIWindow *fitLowerHost;
+@property(nonatomic) CGRect fitLowerFrame, fitArea;
+@property(nonatomic) BOOL fitLowerKnown;
 @end
 @implementation NFBMovieRecord
 @end
@@ -798,8 +803,30 @@ BOOL NFBApplyMovieObservation(BOOL enabled, NFBOpenWindowObservation *observatio
             // valid live lower app after manual resize/move or keyboard changes.
             if (moviePortrait.window) {
                 CGRect keyboardLower=[moviePortrait convertRect:moviePortrait.bounds toView:parent];
-                if (NFBMovieValidLower(keyboardLower,area)) lower=keyboardLower;
+                BOOL sameLower=record.fitLowerKnown && record.fitLowerWindow==moviePortrait &&
+                    record.fitLowerParent==moviePortrait.superview && record.fitLowerHost==moviePortrait.window &&
+                    CGRectEqualToRect(record.fitArea,area);
+                if (NFBMovieValidLower(keyboardLower,area) &&
+                    boolStateOf(moviePortrait,@"isTransitioningFromMiniMode")==0 &&
+                    boolStateOf(moviePortrait,@"isClosingWithKeepAliveAnimation")==0) {
+                    lower=keyboardLower;
+                    record.fitLowerWindow=moviePortrait;
+                    record.fitLowerParent=moviePortrait.superview;
+                    record.fitLowerHost=moviePortrait.window;
+                    record.fitLowerFrame=lower;record.fitArea=area;record.fitLowerKnown=YES;
+                } else if (sameLower) {
+                    // Native keyboard geometry can temporarily extend beyond
+                    // screen. Never substitute the unrelated standard desktop.
+                    lower=record.fitLowerFrame;
+                    NFBDebugLog(@"movie-fit: retained lower app=%@ rejected=%@ accepted=%@",
+                        appOfWindow(moviePortrait),NSStringFromCGRect(keyboardLower),NSStringFromCGRect(lower));
+                } else {
+                    record.fitLowerKnown=NO;
+                    NFBDebugLog(@"movie-fit: defer new lower app=%@ frame=%@",appOfWindow(moviePortrait),NSStringFromCGRect(keyboardLower));
+                    continue; // No prior geometry for this identity: do not guess.
+                }
             }
+            if (!moviePortrait.window) record.fitLowerKnown=NO;
             movieLowerScreen = [parent convertRect:lower toView:parent.window];
             // Open may rewrite bounds while preserving our transform. Never
             // multiply another fit onto that scale: derive an absolute fit from

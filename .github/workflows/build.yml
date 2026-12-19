@@ -15,7 +15,7 @@ name: Build DEB (rootless + roothide)
 on:
   workflow_dispatch:
   push:
-    branches: [fix/full-layout-stability]
+    branches: [fix/movie-valid-lower]
     paths-ignore: ['**.md']
 
 permissions:
@@ -81,6 +81,7 @@ jobs:
       - name: Test home swipe ownership and native target safety
         run: |
           python3 scripts/test_full_stability.py
+          python3 scripts/test_movie_valid_lower.py
           python3 scripts/test_home_swipe.py
           python3 scripts/test_movie_persistent_desktop.py
           python3 scripts/test_device_feedback.py
