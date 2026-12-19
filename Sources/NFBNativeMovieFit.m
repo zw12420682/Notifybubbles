@@ -14,6 +14,8 @@ extern void MSHookMessageEx(Class,SEL,IMP,IMP *);
 @property(nonatomic,weak) UIView *parent;
 @property(nonatomic,weak) UIWindow *host;
 @property(nonatomic) NSInteger scene,container;
+@property(nonatomic) NSUInteger sizeRevision;
+@property(nonatomic) CFTimeInterval lastReasonLog;
 @property(nonatomic) CGPoint originalCenter,appliedCenter;
 @property(nonatomic) CGAffineTransform originalTransform;
 @end
@@ -22,9 +24,15 @@ static NSMapTable<UIView *,NFBNativeMovieLease *> *NFBFitLeases;
 static NSHashTable<UIView *> *NFBFitManual;
 static BOOL NFBFitHooksReady;
 static double NFBMovieSizeFactor=1;
+static NSUInteger NFBMovieSizeRevision;
 void NFBConfigureMovieSize(double percent) {
     if (!NSThread.isMainThread) return;
-    NFBMovieSizeFactor=isfinite(percent) ? fmax(.5,fmin(1.5,percent/100.0)) : 1;
+    double factor=isfinite(percent) ? fmax(.5,fmin(1.5,percent/100.0)) : 1;
+    if (fabs(factor-NFBMovieSizeFactor)>0.000001) {
+        ++NFBMovieSizeRevision;
+        NFBDebugLog(@"native-fit-slider: revision=%lu percent=%.2f",(unsigned long)NFBMovieSizeRevision,factor*100);
+    }
+    NFBMovieSizeFactor=factor;
 }
 static double NFBFitScale(id v) {
     return ((double(*)(id,SEL))objc_msgSend)(v,NSSelectorFromString(@"visualScale"));
@@ -82,7 +90,14 @@ BOOL NFBApplyNativeMovieFit(UIView *view,CGRect lower,CGRect area) {
     }
     @try {
         NFBNativeMovieLease *lease=[NFBFitLeases objectForKey:view];
-        if ([NFBFitManual containsObject:view]) return YES;
+        BOOL reapply=lease && lease.sizeRevision!=NFBMovieSizeRevision;
+        if ([NFBFitManual containsObject:view] && !reapply) {
+            if (lease && NSProcessInfo.processInfo.systemUptime-lease.lastReasonLog>3) {
+                lease.lastReasonLog=NSProcessInfo.processInfo.systemUptime;
+                NFBDebugLog(@"native-fit-yielded: target=%p reason=manual-or-external revision=%lu",view,(unsigned long)lease.sizeRevision);
+            }
+            return YES;
+        }
         NSInteger scene=NFBFitDirection(view,@"sceneOrientation"),container=NFBFitDirection(view,@"containerOrientation");
         if (lease && (lease.parent!=view.superview || lease.host!=view.window || lease.scene!=scene || lease.container!=container)) {
             NFBEndNativeMovieFit(view);return YES;
@@ -112,11 +127,27 @@ BOOL NFBApplyNativeMovieFit(UIView *view,CGRect lower,CGRect area) {
             lease=[NFBNativeMovieLease new];lease.parent=view.superview;lease.host=host;
             lease.scene=scene;lease.container=container;
             lease.originalCenter=view.center;lease.originalTransform=view.transform;
+            lease.sizeRevision=NFBMovieSizeRevision;
             [NFBFitLeases setObject:lease forKey:view];
         }
         NFBNativeFitOwnership state=lease.ownership;
+        if (reapply) {
+            // Explicit setting change opts this pane back into automatic size.
+            // Restore on exit to the user's CURRENT geometry, not pre-drag data.
+            BOOL yielded=state.relinquished || [NFBFitManual containsObject:view] ||
+                (state.owns && !NFBNativeFitSameScale(NFBFitScale(view),state.applied));
+            if (yielded) {
+                lease.originalCenter=view.center;lease.originalTransform=view.transform;
+                state=(NFBNativeFitOwnership){0};
+            }
+            lease.sizeRevision=NFBMovieSizeRevision;
+            [NFBFitManual removeObject:view];
+            NFBDebugLog(@"native-fit-reapply: target=%p revision=%lu",view,(unsigned long)NFBMovieSizeRevision);
+        }
         if (!NFBNativeFitCanApply(&state,NFBFitScale(view),NO)) {
-            lease.ownership=state;[NFBFitManual addObject:view];return YES;
+            lease.ownership=state;[NFBFitManual addObject:view];
+            NFBDebugLog(@"native-fit-yielded: target=%p reason=scale-changed current=%.5f previous=%.5f",view,NFBFitScale(view),state.applied);
+            return YES;
         }
         // Compare requested scale to the last native result too: a native clamp
         // need not restart full layout on every identical observation.
@@ -130,7 +161,7 @@ BOOL NFBApplyNativeMovieFit(UIView *view,CGRect lower,CGRect area) {
         double shrink=NFBMovieSizeFactor>1 ? 1 : fmin(1,fmin(area.size.width/MAX(1,actual.size.width),room/MAX(1,actual.size.height)));
         if (shrink<=0 || !isfinite(shrink)) return YES;
         if (shrink<0.999) view.transform=CGAffineTransformScale(view.transform,shrink,shrink);
-        if (NFBMovieSizeFactor>1) {
+        { // Every slider value uses the same absolute 100 percent bottom.
             // Use post-native-clamp rendered height, not requested scale or the
             // previous slider value. Same absolute100% anchor on every pass.
             CGRect rendered=[view convertRect:view.bounds toView:view.superview];
@@ -139,7 +170,7 @@ BOOL NFBApplyNativeMovieFit(UIView *view,CGRect lower,CGRect area) {
             CGPoint anchored=view.center;
             anchored.y+=baselineBottom-CGRectGetMaxY(rendered);
             view.center=anchored;
-        } else view.center=CGPointMake(target.x,target.y);
+        }
         lease.appliedCenter=view.center;
         if (changed || !state.owns)
             NFBDebugLog(@"native-movie-fit: target=%p percent=%.0f requested=%.5f applied=%.5f unit=%.1fx%.1f safeTop=%.1f lowerTop=%.1f area=%@ bounds=%@ center=%@ shrink=%.5f",view,NFBMovieSizeFactor*100,target.scale,NFBFitScale(view),uw,uh,safe.y,lower.origin.y,NSStringFromCGRect(area),NSStringFromCGRect(view.bounds),NSStringFromCGPoint(view.center),shrink);

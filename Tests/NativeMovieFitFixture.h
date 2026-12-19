@@ -64,7 +64,17 @@ static void NFBRunNativeFitTests(void) {
  NFBApplyNativeMovieFit(video,lower,area);
  NFBHomeSwipeTestPan *pan=[NFBHomeSwipeTestPan new];pan.fixtureState=UIGestureRecognizerStateBegan;
  [video handlePan:pan];video.visualScale=.61;
- NFBApplyNativeMovieFit(video,lower,area);NFBEndNativeMovieFit(video);
+ NFBApplyNativeMovieFit(video,lower,area);
  if (fabs(video.visualScale-.61)>.001) [NSException raise:@"Fit" format:@"manual scale overwritten"];
+ // Explicit slider input must resume this SAME manually-yielded pane.
+ NFBConfigureMovieSize(50);NFBApplyNativeMovieFit(video,lower,area);
+ if (fabs(video.visualScale-fullScale*.5)>.001) [NSException raise:@"Fit" format:@"explicit slider did not resume yielded pane"];
+ if (fabs(CGRectGetMaxY(video.frame)-baselineBottom)>.01) [NSException raise:@"Fit" format:@"50 percent bottom drift"];
+ for (int i=0;i<20;i++) {
+  NFBConfigureMovieSize(50+i%11*10);NFBApplyNativeMovieFit(video,lower,area);
+  if (fabs(CGRectGetMaxY(video.frame)-baselineBottom)>.01) [NSException raise:@"Fit" format:@"full range bottom drift"];
+ }
+ NFBEndNativeMovieFit(video);
+ if (fabs(video.visualScale-.61)>.001) [NSException raise:@"Fit" format:@"resume exit overwrote user baseline"];
  host.hidden=YES;
 }
