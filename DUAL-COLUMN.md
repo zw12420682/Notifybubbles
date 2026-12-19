@@ -1,0 +1,9 @@
+# Lite 0.49.64 trial
+
+Based on63/fa1b963, independent feat/lite-dual-column. No movie engine or desktop hosting.
+
+When actual portrait split is presented at bottom-left, keyboard absent, favorites nonempty and outside width can fit two padded columns (minimum100pt), use left favorites/right existing background+notification rail, independently scrollable, one house action above right column. Dynamic icon diameter30..40pt based on available space. If either width or usable row height fails, retain original single-column layout. Moved-away edge presentation and native multi whole-window hiding unchanged. Existing membership rules remain: right list is the original notification/background list, not an exclusive process-only filter.
+
+New landscape initial positioning: once per landscape window object, move rendered top to host scene safe-area top. Does not resize/reorder/fit video or maintain a two-window layout. Uses only existing native host/window-safe-area geometry, no fallback hardcoded notch value. Unknown/mini/transition/keyboard or no usable safe area/superview: defer/no action. Shared UIWindow is never moved. Weak landscape target set independent from portrait first-scale set permits new portrait-to-landscape first entry without repeated re-positioning after manual moves. Actual native relayout stability needs device acceptance.
+
+24 portable scripts and existing UIKit native-multi/home-swipe fixture, Theos real build, package validation are separate from actual Open device tests. Test70% portrait right gap -> two columns; smaller gap -> original; independent scroll/reorder favorites; moved-away -> edge; native multi -> all hidden; landscape top below notch with original size and subsequent manual move retained. No guarantee current scene already in landscape before installing will animate without a jump: first observation is treated as first placement.

@@ -20,6 +20,7 @@ static NSString *lastApp;
 static NSUInteger placementGeneration;
 // Weak keys: one initial scale per actual Open window, never retain closed panes.
 static NSHashTable<UIView *> *initiallyPlacedWindows;
+static NSHashTable<UIView *> *landscapeInitiallyPlaced;
 static id currentWindow(void) {
     return NFBCurrentWindowState().floatingWindow;
 }
@@ -242,6 +243,31 @@ static const NSTimeInterval NFBPlacementStep = 0.1;
 void NFBResetSplitPlacement(void) {
     lastApp = nil; lastWindow = nil; placementGeneration++;
 }
+static void NFBPlaceNewLandscapeWindow(UIView *window) {
+    NSInteger scene=orientationOf(window,@"sceneOrientation");
+    NSInteger container=orientationOf(window,@"containerOrientation");
+    if ((scene!=3 && scene!=4) || (container!=3 && container!=4) ||
+        boolStateOf(window,@"miniWindowModeEnabled")!=0 ||
+        boolStateOf(window,@"isTransitioningFromMiniMode")!=0 || NFBKeyboardVisible()) return;
+    if (!landscapeInitiallyPlaced) landscapeInitiallyPlaced=[NSHashTable weakObjectsHashTable];
+    if ([landscapeInitiallyPlaced containsObject:window] || !window.window) return;
+    UIWindow *host=window.window;
+    CGRect frame=[window convertRect:window.bounds toView:host];
+    CGFloat safeTop=host.safeAreaInsets.top;
+    // Open overlay hosts can report zero safe area. Consult existing scene
+    // windows only; never request a scene or create a replacement host.
+    for (UIWindow *candidate in host.windowScene.windows)
+        if (!candidate.hidden) safeTop=MAX(safeTop,candidate.safeAreaInsets.top);
+    if (safeTop<=0 || CGRectIsEmpty(frame) || !isfinite(frame.origin.y)) return;
+    UIView *parent=window.superview;
+    if (!parent) return; // Never reposition the shared UIWindow itself.
+    CGPoint before=[parent convertPoint:CGPointMake(0,CGRectGetMinY(frame)) fromView:host];
+    CGPoint after=[parent convertPoint:CGPointMake(0,safeTop) fromView:host];
+    CGPoint center=window.center; center.y+=after.y-before.y;
+    window.center=center;
+    [landscapeInitiallyPlaced addObject:window];
+    NFBDebugLog(@"landscape-initial: top=%.1f frame=%@",safeTop,NSStringFromCGRect(window.frame));
+}
 void NFBObserveSplitPlacement(NSString *app) {
     if (!NSThread.isMainThread) return;
     if (!app.length) { NFBResetSplitPlacement(); return; }
@@ -249,6 +275,7 @@ void NFBObserveSplitPlacement(NSString *app) {
         id object = currentWindow();
         if (![object isKindOfClass:UIView.class]) return;
         UIView *view = object;
+        NFBPlaceNewLandscapeWindow(view);
         if (lastWindow == view && [lastApp isEqual:app]) return;
         lastWindow = view; lastApp = [app copy];
         if (!initiallyPlacedWindows) initiallyPlacedWindows=[NSHashTable weakObjectsHashTable];

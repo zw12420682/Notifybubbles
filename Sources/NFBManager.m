@@ -11,6 +11,7 @@
 #import "NFBActionGesturePolicy.h"
 #import "NFBIcon.h"
 #import "NFBManager.h"
+#import "NFBDualColumnPolicy.h"
 #import "NFBHomeSwipeClose.h"
 #import "NFBPrivate.h"
 #import "NFBStore.h"
@@ -2267,6 +2268,29 @@ static NSString *NFBFrontmostAppID(void) {
         railMeasuredNow = YES;
     }
     [self persistRailMetricIfMeasured:railMeasuredNow];
+    // Dual columns are a presentation of the same existing scrolling lists.
+    double outsideRoom=CGRectGetWidth(bounds)-CGRectGetMaxX(splitA);
+    double dualDiameter=(splitNow && !keyboardUp && self.favoriteApps.count) ?
+        NFBDualColumnDiameter(outsideRoom) : 0;
+    BOOL dualColumns=dualDiameter>0;
+    if (dualColumns) {
+        double side=dualDiameter+14, step=dualDiameter+9;
+        double right=NFBPlainRailFrameX(bounds.size.width,side,4);
+        double left=right-side-4;
+        double rowsY=plan.toggleTop+side+9;
+        double bottom=MIN(bounds.size.height-MAX(safe.bottom,12),CGRectGetMaxY(splitA)-splitA.size.height*0.05);
+        double available=NFBRowsHeight(MAX(0,bottom-rowsY),side,step);
+        if (available>=side && left>=CGRectGetMaxX(splitA)+4) {
+            plan.diameter=dualDiameter;
+            plan.toggle=CGRectMake(right,plan.toggleTop,side,side);
+            plan.rowsTop=rowsY;
+            plan.rail=CGRectMake(right,rowsY,side,available);
+            plan.favorites=CGRectMake(left,rowsY,side,available);
+            plan.favoritesVisible=YES;
+            plan.favoriteHeight=available;
+            plan.railViewportWidth=side;
+        }
+    }
     CGFloat diameter = plan.diameter;
     CGFloat side = diameter + 14;
     CGFloat step = diameter + 9;
