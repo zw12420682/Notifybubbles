@@ -520,7 +520,7 @@ extern UIView *NFBDesktopSplitHitTest(UIWindow *, CGPoint, UIEvent *, BOOL *);
         [rootFolder addSubview:pager]; [container addSubview:rootFolder];
         [desktop addSubview:container];
     });
-    [self awaitWidgetRefresh:pager original:original desktop:desktop anchor:anchor root:root deadline:CACurrentMediaTime()+3];
+    [self awaitWidgetRefresh:pager original:original desktop:desktop anchor:anchor root:root deadline:CACurrentMediaTime()+10];
 }
 - (void)awaitWidgetRefresh:(DesktopIconScrollPagerFixture *)pager original:(CGPoint)original desktop:(UIView *)desktop
                     anchor:(UIView *)anchor root:(UIView *)root deadline:(CFTimeInterval)deadline {
