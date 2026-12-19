@@ -368,6 +368,7 @@ static double NFBNumber(NSString *key, double fallback) {
 @property(nonatomic, strong) NSMutableArray<NSString *> *recentUsedApps;
 @property(nonatomic, copy) NSArray *lastLayoutApps;
 @property(nonatomic) BOOL enabled;
+@property(nonatomic) BOOL nativeMultiSuspended;
 @property(nonatomic) BOOL showHome;
 @property(nonatomic) BOOL showApps;
 @property(nonatomic) NSTimeInterval lastGestureAt;
@@ -486,6 +487,7 @@ static const CFTimeInterval kTickReconcileInterval = 2.0;
         [self restoreRailMetric];
         __weak NFBManager *weakSelf = self;
         NFBKeyboardInstall(^{
+            if (NFBMultiPaused()) return;
             // Only a dismissal re-checks the placement: while the keyboard is
             // coming up the system is already moving the window, and a second
             // placement pass there fights it and makes the window jump.
@@ -559,13 +561,13 @@ static const CFTimeInterval kTickReconcileInterval = 2.0;
     BOOL nextEnabled = NFBPreference(@"Enabled", YES);
     if (self.enabled != nextEnabled) { ++self.exitEpoch; ++self.presentationEpoch; }
     self.enabled = nextEnabled;
-    NFBConfigureHomeSwipeClose(self.enabled);
+    NFBConfigureHomeSwipeClose(self.enabled && !NFBMultiPaused());
     NFBConfigureDebugLogging(NFBPreference(@"DebugLogging", NO));
     self.closePreviousSplit = NFBPreference(@"ClosePreviousSplit", YES);
     self.hideInScreenshots = NFBPreference(@"HideInScreenshots", NO);
     self.favoriteScrollRows = NFBNumber(@"FavoriteScrollRows", 0);
-    NFBConfigureHotspotAutoClose(self.enabled && NFBPreference(@"HotspotAutoClose",NO),NFBNumber(@"HotspotIdleMinutes",5));
-    NFBUpdateOpenEdge(self.enabled);
+    NFBConfigureHotspotAutoClose(!NFBMultiPaused() && self.enabled && NFBPreference(@"HotspotAutoClose",NO),NFBNumber(@"HotspotIdleMinutes",5));
+    NFBUpdateOpenEdge(self.enabled && !NFBMultiPaused());
     self.showHome = NFBPreference(@"ShowOnHome", YES);
     self.showApps = NFBPreference(@"ShowInApps", YES);
 
@@ -602,7 +604,7 @@ static const CFTimeInterval kTickReconcileInterval = 2.0;
     // reminder effects then run from that pass, after it has placed the bubbles
     // (runBurstEffects), so a request arriving mid-layout just joins it.
     // The notification stays in the store; hidden rows owe no visual reminder.
-    if (!self.railFullyStowed) [self.pendingBurstApps addObject:appID];
+    if (!NFBMultiPaused() && !self.railFullyStowed) [self.pendingBurstApps addObject:appID];
     if (self.burstRefreshPending) return;
     self.burstRefreshPending = YES;
     __weak typeof(self) weakSelf = self;
@@ -759,6 +761,7 @@ static NSString *NFBFrontmostAppID(void) {
 }
 
 - (void)clearBackground {
+    if (NFBMultiPaused()) return;
     // A second clear while the first one is still sweeping would run the exit
     // requests and the animation twice: the column blinks out, comes back, and
     // leaves again. One clear owns the column until it settled.
@@ -974,6 +977,7 @@ static NSString *NFBFrontmostAppID(void) {
     return NFBActionModeFor(self.splitLayout && self.desktopActionTarget != nil, self.edgeExpanded);
 }
 - (void)performDesktopAction:(NFBActionEffect)effect {
+    if (NFBMultiPaused()) return;
     switch (effect) {
         case NFBActionToggleSplit: {
             UIView *target = self.desktopActionTouchTarget;
@@ -1269,6 +1273,7 @@ static NSString *NFBFrontmostAppID(void) {
 // drops every cached probe when the framework is not up yet (late retry); the
 // body then reads that flag instead of asking a second time.
 - (void)floatingWatchFired {
+    if (NFBMultiPaused()) return;
     // 20 Hz entry point on the SpringBoard main thread: one uncaught exception
     // from any private call below takes the whole process down.
     // A nil split class means the framework was not up yet when the class was
@@ -1290,7 +1295,7 @@ static NSString *NFBFrontmostAppID(void) {
 }
 - (void)floatingWatchBody {
     [self updatePrivacy];
-    NFBUpdateOpenEdge(self.enabled);
+    NFBUpdateOpenEdge(self.enabled && !NFBMultiPaused());
     // One 20 Hz fire is one probe round: a layout submitted from this fire (and
     // the one running right now) shares these answers instead of probing twice.
     // The 20 Hz period itself, the explicit invalidation on a nil class and the
@@ -1330,6 +1335,40 @@ static NSString *NFBFrontmostAppID(void) {
     [self refreshIfNeeded];
 }
 
+- (BOOL)applyNativeMultiPause {
+    BOOL paused=NFBMultiPaused();
+    if (paused!=self.nativeMultiSuspended) {
+        self.nativeMultiSuspended=paused;
+        ++self.exitEpoch; ++self.clearEpoch; ++self.presentationEpoch; ++self.columnSlideToken;
+        [NFBSplitCoordinator.shared beginUserWindowOperation];
+        NFBResetSplitPlacement();
+        self.pendingRecord=nil;
+        self.clearingBackground=NO;
+        [self.favoriteDragTimer invalidate]; self.favoriteDragTimer=nil;
+        self.favoriteDrag.layer.zPosition=0; self.favoriteDrag=nil;
+        if (!paused) {
+            // Don't start launch correction for the pane already adjusted by
+            // native multiwindow mode while our integration was suspended.
+            NFBPreserveCurrentSplitPlacement();
+        }
+        [self.pendingBurstApps removeAllObjects];
+        [self.burstApps removeAllObjects];
+        self.columnSliding=NO;
+        self.lastRefreshComplete=NO;
+        NFBConfigureHomeSwipeClose(self.enabled && !paused);
+        NFBUpdateOpenEdge(self.enabled && !paused);
+        NFBUpdateArcOverlay(self.enabled && !paused && ![self isLocked]);
+        NFBConfigureHotspotAutoClose(!paused && self.enabled && NFBPreference(@"HotspotAutoClose",NO),NFBNumber(@"HotspotIdleMinutes",5));
+    }
+    if (paused) {
+        self.window.hidden=YES;
+        self.window.rootViewController.view.userInteractionEnabled=NO;
+        [self.window.rootViewController.view.layer removeAllAnimations];
+        self.layoutRecording=NO;
+        return YES;
+    }
+    return NO;
+}
 - (void)tick {
     if (!self.enabled) return;
     // Same reasoning as floatingWatchFired: private SpringBoard calls here must
@@ -1338,6 +1377,9 @@ static NSString *NFBFrontmostAppID(void) {
     @catch (NSException *error) { NFBErrorLog(@"tick failed: %@", error); }
 }
 - (void)tickBody {
+    __weak NFBManager *weakSelf=self;
+    NFBRefreshOpenMultiScreenState(^{ [weakSelf applyNativeMultiPause]; [weakSelf setNeedsRefresh]; });
+    if ([self applyNativeMultiPause]) return;
     // The 2 Hz tick no longer submits a layout when nothing it can see changed.
     // Every state the layout reads is gathered below into one NFBTickState and
     // compared by NFBTickNeedsLayout; a change there still runs the same full
@@ -1494,6 +1536,7 @@ static NSString *NFBFrontmostAppID(void) {
     }
 }
 - (void)closeAppsInOrder:(NSArray<NSString *> *)apps {
+    if (NFBMultiPaused()) return;
     NSDictionary *versions = [self.generations copy];
     NSUInteger epoch=self.exitEpoch;
     [apps enumerateObjectsUsingBlock:^(NSString *app, NSUInteger index, __unused BOOL *stop) {
@@ -1633,8 +1676,8 @@ static NSString *NFBFrontmostAppID(void) {
     if (button.imageView.image != resolved) button.imageView.image = resolved;
 }
 - (void)updatePrivacy {
-    NFBUpdateArcOverlay(self.enabled && ![self isLocked]);
-    [NFBSplitCoordinator.shared updateEnabled:self.enabled locked:[self isLocked]
+    NFBUpdateArcOverlay(self.enabled && !NFBMultiPaused() && ![self isLocked]);
+    [NFBSplitCoordinator.shared updateEnabled:self.enabled && !NFBMultiPaused() locked:[self isLocked]
         keyboard:NFBKeyboardVisible()];
     NFBSetCaptureHidden(self.window.rootViewController.view, self.enabled && self.hideInScreenshots);
 }
@@ -1844,18 +1887,20 @@ static NSString *NFBFrontmostAppID(void) {
 }
 
 - (void)refresh {
+    if ([self applyNativeMultiPause]) return;
     NSAssert(NSThread.isMainThread, @"UI must be on main thread");
     [self traceClearView:@"refresh-enter"];
     self.refreshScheduled = NO;
     self.layoutRecording = YES;
     [self updatePrivacy];
-    NFBUpdateOpenEdge(self.enabled);
+    NFBUpdateOpenEdge(self.enabled && !NFBMultiPaused());
     NFBSplitCoordinator *splitCore=NFBSplitCoordinator.shared;
     [splitCore reconcile];
     if (self.enabled && ![self isLocked]) {
         NFBOpenWindowObservation *nativeWindows=NFBCaptureOpenWindows();
         if (nativeWindows.classAvailable && nativeWindows.sceneAvailable)
             NFBObserveNativeLandscapeMultiScreen(nativeWindows.landscapeWindows);
+        if ([self applyNativeMultiPause]) return;
     }
     // A dismissed app (long-press exit or one-click clear) is only marked
     // "dismissed" so its bubble doesn't instantly reappear while the process is
@@ -2884,6 +2929,7 @@ static NSString *NFBFrontmostAppID(void) {
         [self showOpenNotice:@"TrollOpen 全屏接口不可用，请确认已安装适配的 1.3.7 隐根版并重启桌面"];
 }
 - (void)closeBubble:(NFBBubble *)button {
+    if (NFBMultiPaused()) return;
     self.lastClearTapAt = CACurrentMediaTime();
     if (self.buttons[button.appID] != button) return;
     if (![self acceptGestureForKey:button.appID ?: @"close"]) return;
@@ -3018,6 +3064,7 @@ static NSString *NFBFrontmostAppID(void) {
         [gesture.view isDescendantOfView:self.fixedBackgroundHost];
 }
 - (BOOL)gestureRecognizer:(UIGestureRecognizer *)gesture shouldReceiveTouch:(UITouch *)touch {
+    if (NFBMultiPaused()) return NO;
     if (gesture==self.desktopActionUpSwipe) {
         if (self.desktopActionToggle) {
             self.desktopRotateTouchTarget=nil;
@@ -3100,6 +3147,7 @@ static NSString *NFBFrontmostAppID(void) {
     [self tapped:button];
 }
 - (void)tapped:(NFBBubble *)button {
+    if (NFBMultiPaused()) return;
     if (button.opening || (self.buttons[button.appID] != button && self.favoriteButtons[button.appID] != button)) return;
     // Remember the user just used the column: the app switch starts a fresh
     // countdown instead of folding the list on the very next tick.
@@ -3125,6 +3173,7 @@ static NSString *NFBFrontmostAppID(void) {
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ button.opening = NO; });
 }
 - (void)showOpenNotice:(NSString *)message {
+    if (NFBMultiPaused()) return;
     if (!message.length) return;
     // A non-modal message keeps the overlay from taking keyboard or app focus.
     [self ensureWindow];
@@ -3169,6 +3218,7 @@ static NSString *NFBFrontmostAppID(void) {
     });
 }
 - (void)openApp:(NSString *)app {
+    if (NFBMultiPaused()) return;
     NFBResetSplitPlacement();
     if ([self isLocked]) {
         [self showOpenNotice:@"请先解锁，再点击图标通过 TrollOpen 分屏打开"];
@@ -3214,6 +3264,7 @@ static NSString *NFBFrontmostAppID(void) {
     return [self executeRecord:record authentication:YES];
 }
 - (BOOL)executeRecord:(NFBRecord *)record authentication:(BOOL)authentication {
+    if (NFBMultiPaused()) return NO;
     id action = NFBGet(record.request, @"defaultAction");
     id delegate = NFBGet(record.destination, @"delegate");
     SEL selector = @selector(destination:executeAction:forNotificationRequest:requestAuthentication:withParameters:completion:);

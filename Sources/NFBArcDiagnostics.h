@@ -1,3 +1,4 @@
+#import "NFBOpenMultiScreen.h"
 // Explicitly armed, bounded, read-only SpringBoard hierarchy snapshots.
 // Never log labels/text, change windows, call hitTest, or invoke gesture actions.
 #import <UIKit/UIKit.h>
@@ -88,13 +89,16 @@ static void NFBArcSnapshot(NSUInteger epoch, NSUInteger sample) {
         (unsigned long)epoch, (unsigned long)sample, (unsigned long)visited, (unsigned long)emitted);
 }
 static void NFBArmArcDiagnostics(void) {
+    if (NFBMultiPaused()) return;
     if (!NFBDebugLoggingEnabled()) return;
+    NSUInteger pauseEpoch=NFBMultiPauseEpoch();
     NSUInteger epoch = ++nfbArcEpoch;
     NFBDebugLog(@"arc-diag: armed epoch=%lu snapshots at 0/6/12/18/24 seconds; rearm replaces old capture",
         (unsigned long)epoch);
     for (NSUInteger sample = 0; sample < 5; ++sample) {
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(sample * 6 * NSEC_PER_SEC)),
             dispatch_get_main_queue(), ^{
+                if (NFBMultiPaused() || pauseEpoch!=NFBMultiPauseEpoch()) return;
                 @try { NFBArcSnapshot(epoch, sample); }
                 @catch (NSException *error) { NFBErrorLog(@"arc-diag: snapshot failed %@", error.name); }
             });

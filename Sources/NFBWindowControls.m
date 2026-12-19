@@ -1,3 +1,4 @@
+#import "NFBOpenMultiScreen.h"
 #import "NFBWindowControls.h"
 #import "NFBSplitCoordinator.h"
 #import "NFBKeyboard.h"
@@ -156,6 +157,7 @@ NSString *NFBSplitAttachmentApp(void) {
     @catch (__unused NSException *exception) { return nil; }
 }
 void NFBObserveSplitSwitch(NSString *app, BOOL enabled) {
+    if (NFBMultiPaused()) return;
     static __weak UIView *previousWindow;
     static NSString *previousApp;
     static __weak UIView *pendingWindow;
@@ -235,7 +237,16 @@ static const NSTimeInterval NFBPlacementStep = 0.1;
 void NFBResetSplitPlacement(void) {
     lastApp = nil; lastWindow = nil; placementGeneration++;
 }
+void NFBPreserveCurrentSplitPlacement(void) {
+    if (!NSThread.isMainThread) return;
+    UIView *view=currentWindow();
+    if (!view) return;
+    if (!completedInitialPlacement) completedInitialPlacement=[NSHashTable weakObjectsHashTable];
+    [completedInitialPlacement addObject:view];
+    lastWindow=view; lastApp=[NFBTrollVisibleApp() copy];
+}
 void NFBObserveSplitPlacement(NSString *app) {
+    if (NFBMultiPaused()) return;
     if (!NSThread.isMainThread) return;
     if (!app.length) { NFBResetSplitPlacement(); return; }
     @try {
@@ -249,6 +260,7 @@ void NFBObserveSplitPlacement(NSString *app) {
         __block BOOL initialApplied=NO;
         NSUInteger generation = ++placementGeneration;
         NSUInteger operation=NFBSplitCoordinator.shared.operationEpoch;
+        NSUInteger pauseEpoch=NFBMultiPauseEpoch();
         __weak UIView *weakWindow = view;
         // Apply the placement immediately: the window should already be in its
         // final position when it appears, not after a visible jump. TrollOpen may
@@ -263,7 +275,7 @@ void NFBObserveSplitPlacement(NSString *app) {
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay * NSEC_PER_SEC)),
                        dispatch_get_main_queue(), ^{
                 UIView *window = weakWindow;
-            if (initialApplied || operation!=NFBSplitCoordinator.shared.operationEpoch) return;
+            if (initialApplied || operation!=NFBSplitCoordinator.shared.operationEpoch || NFBMultiPaused() || pauseEpoch!=NFBMultiPauseEpoch()) return;
             // Placement follows the actual current window, not the rail fallback.
             NSInteger scene = orientationOf(window, @"sceneOrientation");
             NSInteger container = orientationOf(window, @"containerOrientation");
@@ -320,6 +332,7 @@ void NFBObserveSplitPlacement(NSString *app) {
 // Re-apply the split placement once the keyboard has gone: the dismissal can
 // change the available area, and the window must end up at the same spot.
 void NFBRecheckSplitPlacement(void) {
+    if (NFBMultiPaused()) return;
     if (!NSThread.isMainThread) return;
     NSString *app = NFBTrollVisibleApp();
     if (!app.length) return;
@@ -368,6 +381,7 @@ UIView *NFBHomeSwipeCloseWindow(void) {
     } @catch (__unused NSException *error) { return nil; }
 }
 BOOL NFBCloseHomeSwipeWindow(UIView *window) {
+    if (NFBMultiPaused()) return NO;
     if (!NSThread.isMainThread || !window) return NO;
     @try {
         NFBInvalidateWindowState();
@@ -383,6 +397,7 @@ BOOL NFBCloseHomeSwipeWindow(UIView *window) {
 }
 
 BOOL NFBCloseCurrentSplit(void) {
+    if (NFBMultiPaused()) return NO;
     if (!NSThread.isMainThread) return NO;
     @try {
         UIView *window = NFBTrollVisibleApp().length ? currentWindow() : attachmentWindow();

@@ -7,3 +7,7 @@ BOOL NFBOpenMultiScreenPending(void);
 
 // Observe real expanded landscape identities; no resizing or placement.
 void NFBObserveNativeLandscapeMultiScreen(NSArray *windows);
+
+BOOL NFBMultiPaused(void);
+NSUInteger NFBMultiPauseEpoch(void);
+void NFBRefreshOpenMultiScreenState(void (^changed)(void));

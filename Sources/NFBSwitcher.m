@@ -1,3 +1,4 @@
+#import "NFBOpenMultiScreen.h"
 #import "NFBSwitcher.h"
 #import "NFBPrivate.h"
 NSArray<NSString *> *NFBReadSwitcherApps(void) {
@@ -54,6 +55,7 @@ static NSArray<NSString *> *NFBLayoutBundleIDs(id layout) {
     return ids.array;
 }
 BOOL NFBQuitSwitcherCard(NSString *bundleID, NSString *front, NSString *floating) {
+    if (NFBMultiPaused()) return NO;
     if (!NSThread.isMainThread || !bundleID.length || [bundleID isEqual:front] ||
         [bundleID isEqual:floating] || [bundleID isEqual:@"com.apple.springboard"]) return NO;
     for (NSString *name in @[@"SBMainSwitcherControllerCoordinator", @"SBMainSwitcherViewController"]) {

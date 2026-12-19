@@ -58,7 +58,13 @@ static void NFBDumpFloatingWindowInterfaces(__unused id window) {
 #endif
 }
 
+#ifdef NFB_PORTABLE_ADAPTER_TEST
+static BOOL NFBMultiPaused(void) { return NO; }
+#else
+#import "NFBOpenMultiScreen.h"
+#endif
 BOOL NFBSplitTrollFrontmostApp(void) {
+    if (NFBMultiPaused()) return NO;
     if (!NSThread.isMainThread) return NO;
     // RootHide TrollOpen 1.3.7: +[TOJBBarGestureBridge splitFrontmostApplication], v16@0:8.
     // Let the plugin own the fullscreen-to-floating transition, rather than
@@ -93,6 +99,7 @@ static BOOL NFBCallSimple(id target, SEL selector) {
 }
 
 BOOL NFBFullscreenCurrentFloatingWindow(void) {
+    if (NFBMultiPaused()) return NO;
     if (!NSThread.isMainThread) return NO;
     @try {
         Class bridge = NSClassFromString(@"TOJBBarGestureBridge");
@@ -151,6 +158,7 @@ Class NFBTrollFloatingWindowClass(void) {
 }
 
 BOOL NFBOpenTrollApp(NSString *bundleID) {
+    if (NFBMultiPaused()) return NO;
     if (NFBIsSystemDesktop(bundleID)) return NO;
     if (!NSThread.isMainThread || ![bundleID isKindOfClass:NSString.class] || !bundleID.length) return NO;
     // Verified against the supplied RootHide 1.3.7 binary's Objective-C metadata.

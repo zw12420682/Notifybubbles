@@ -7,7 +7,7 @@ assert up.index('self.desktopActionToggle!=startedOnArrow') < up.index('[self en
 assert 'target!=NFBDesktopActionWindow()' in up
 assert 'self.nfbUpSwipeStartedOnStowArrow=[self railStowEligible] &&' in m
 assert 'if (self.desktopActionToggle!=toggleMode)' in m
-assert 'if (!self.railFullyStowed) [self.pendingBurstApps addObject:appID];' in m
+assert 'if (!NFBMultiPaused() && !self.railFullyStowed) [self.pendingBurstApps addObject:appID];' in m
 assert 'self.railFullyStowed=YES;\n    [self.pendingBurstApps removeAllObjects];' in m
 assert 'clearAllTapped:' not in m and 'NFBClearAllID' not in m
 assert '[self clearBackground];' in m

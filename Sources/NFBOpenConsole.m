@@ -1,3 +1,4 @@
+#import "NFBOpenMultiScreen.h"
 #import "NFBOpenConsole.h"
 #import "NFBOpenConsolePolicy.h"
 #import "NFBDebugLog.h"
@@ -8,6 +9,7 @@
 #include <ptrauth.h>
 #endif
 BOOL NFBOpenNativeConsole(void) {
+    if (NFBMultiPaused()) return NO;
     if (!NSThread.isMainThread || !NSClassFromString(@"TOJBConsolePanelView")) return NO;
     for (uint32_t index = 0; index < _dyld_image_count(); index++) {
         const struct mach_header *image = _dyld_get_image_header(index);

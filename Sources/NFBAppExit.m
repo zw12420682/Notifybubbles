@@ -1,3 +1,4 @@
+#import "NFBOpenMultiScreen.h"
 #import "NFBSystemDesktop.h"
 #import "NFBExitInvocation.h"
 #import "NFBAppExit.h"
@@ -131,6 +132,7 @@ static BOOL NFBTerminateBySignal(id application) {
 }
 
 BOOL NFBTerminateApp(NSString *bundleID) {
+    if (NFBMultiPaused()) return NO;
     if (NFBIsSystemDesktop(bundleID)) return NO;
     if (!NSThread.isMainThread) return NO;
     if (![bundleID isKindOfClass:NSString.class] || !bundleID.length) return NO;
@@ -164,6 +166,7 @@ BOOL NFBTerminateApp(NSString *bundleID) {
 }
 
 BOOL NFBTerminateSurvivingProcess(NSString *bundleID, NSInteger capturedPID) {
+    if (NFBMultiPaused()) return NO;
     if (!NSThread.isMainThread || NFBIsSystemDesktop(bundleID) || capturedPID <= 1) return NO;
     id application = NFBApplicationForBundle(bundleID);
     NSInteger currentPID = NFBRunningProcessID(bundleID);

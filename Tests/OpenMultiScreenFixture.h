@@ -15,7 +15,7 @@ static NSUInteger nfbMultiToggles;
 static void NFBRunMultiTests(void (^done)(NSString *)) {
     NFBEnableOpenMultiScreen(^(BOOL success,NSString *message){
         (void)message;
-        if (!success || !nfbMultiActive || nfbMultiToggles!=1) { done(@"first multi enable failed");return; }
+        if (!success || !NFBMultiPaused() || !nfbMultiActive || nfbMultiToggles!=1) { done(@"first multi enable failed");return; }
         NFBEnableOpenMultiScreen(^(BOOL again,NSString *text){
             (void)text;
             if (!again || nfbMultiToggles!=1) { done(@"already enabled mode toggled off");return; }
@@ -26,7 +26,12 @@ static void NFBRunMultiTests(void (^done)(NSString *)) {
                 nfbMultiSupported=NO;
                 NFBEnableOpenMultiScreen(^(BOOL unknown,NSString *reason){
                     (void)reason;
-                    done(!unknown && nfbMultiToggles==1 ? @"PASS" : @"unknown native state toggled mode");
+                    if (unknown || nfbMultiToggles!=1 || !NFBMultiPaused()) { done(@"unknown query incorrectly resumed integration");return; }
+                    NSUInteger epoch=NFBMultiPauseEpoch();
+                    nfbMultiSupported=YES;nfbMultiActive=NO;
+                    NFBRefreshOpenMultiScreenState(^{
+                        done(!NFBMultiPaused() && NFBMultiPauseEpoch()>epoch && nfbMultiToggles==1 ? @"PASS" : @"external multi exit did not resume/read-only");
+                    });
                 });
             });
         });

@@ -1,3 +1,4 @@
+#import "NFBOpenMultiScreen.h"
 #import "NFBKeyboard.h"
 #import "NFBWindowState.h"
 #import "NFBTransitionPolicy.h"
@@ -37,10 +38,11 @@ static void (*originalShowEdge)(id, SEL, BOOL);
 static void (*originalShowTray)(id, SEL);
 static BOOL shouldTuck(void) { return NFBCurrentWindowState().fullscreen; }
 static BOOL suppressed(void) {
+    if (NFBMultiPaused()) return NO;
     // Hide Open's edge icon only while NotifyBubbles' split bubbles are on screen.
     // Expansion means the native tray (delete/collapse/app icons), not the
     // horizontal position of a single edge button.
-    return NSThread.isMainThread && NFBEdgeShouldHide(enabledByOwner, splitIconsVisible, enabledByOwner && NFBKeyboardVisible());
+    return NSThread.isMainThread && NFBEdgeShouldHide(enabledByOwner, splitIconsVisible, enabledByOwner && !NFBMultiPaused() && NFBKeyboardVisible());
 }
 static NSString *candidateSceneKey;
 static NSUInteger candidateRevision;
@@ -51,7 +53,7 @@ static void applySuppression(void);
 // All panel content and gestures remain owned by Open. Reentrancy is possible:
 // showing/hiding its tray can call the intercepted edge/refresh methods.
 static void applyPresentation(id owner, BOOL animated) {
-    if (applyingPresentation || !enabledByOwner || !NSThread.isMainThread) return;
+    if (NFBMultiPaused() || applyingPresentation || !enabledByOwner || !NSThread.isMainThread) return;
     // A scene transition supplies one default action. Refreshes and delayed
     // reconciliation must not undo subsequent manual collapse/expansion.
     if (!suppressed() && candidateSceneKey) return;
@@ -116,7 +118,7 @@ static void showTray(id owner, SEL cmd) {
     remember(owner);
     if (!suppressed()) {
         originalShowTray(owner, cmd);
-        if (enabledByOwner && !applyingPresentation && NFBGet(owner, @"trayBackdrop")) {
+        if (enabledByOwner && !NFBMultiPaused() && !applyingPresentation && NFBGet(owner, @"trayBackdrop")) {
             [manualSceneKeys setObject:sceneKey() forKey:owner];
             [appliedEpochs setObject:@(sceneEpoch) forKey:owner];
         }
@@ -124,7 +126,7 @@ static void showTray(id owner, SEL cmd) {
 }
 static void hideTray(id owner, SEL cmd, BOOL animated) {
     remember(owner);
-    if (enabledByOwner && !applyingPresentation) {
+    if (enabledByOwner && !NFBMultiPaused() && !applyingPresentation) {
         trayDismissUntil = CACurrentMediaTime() + (animated ? 0.45 : 0);
         [manualSceneKeys setObject:sceneKey() forKey:owner];
         [appliedEpochs setObject:@(sceneEpoch) forKey:owner];
@@ -219,7 +221,7 @@ static void applySuppression(void) {
     BOOL now = suppressed();
     BOOL fullscreen = shouldTuck();
     NSString *key = sceneKey();
-    BOOL keyboard = enabledByOwner && NFBKeyboardVisible();
+    BOOL keyboard = enabledByOwner && !NFBMultiPaused() && NFBKeyboardVisible();
     BOOL keyboardChanged = keyboard != lastKeyboardVisible;
     BOOL keyboardEnded = !keyboard && lastKeyboardVisible;
     if (keyboard && !lastKeyboardVisible) {
@@ -289,6 +291,8 @@ static void applySuppression(void) {
     NFBDebugLog(@"Open tray policy: hidden=%d fullscreen=%d owners=%lu", now, fullscreen, (unsigned long)owners.count);
 }
 void NFBUpdateOpenEdge(BOOL enabled) {
+    enabled=enabled && !NFBMultiPaused();
+    if (enabledByOwner && !enabled) { ++restoreGeneration; ++candidateRevision; }
     if (!NSThread.isMainThread) return;
     enabledByOwner = enabled;
     if (!installed) {

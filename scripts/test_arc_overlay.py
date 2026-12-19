@@ -8,7 +8,7 @@ for x in ['WatchMenuView','TOJBW0','TrollOpenJB.dylib','depth>12','budget=128','
  assert x in s,x
 for x in ['makeKey','hitTest:', 'setHidden:', 'addGestureRecognizer:', 'setContentOffset:', 'transform=']:
  assert x not in s,x
-assert 'NFBUpdateArcOverlay(self.enabled && ![self isLocked])' in m
+assert 'NFBUpdateArcOverlay(self.enabled && !NFBMultiPaused() && ![self isLocked])' in m
 # Policy scenarios: hidden menu, normal/movie open, close, lock/disable, external
 # ownership, elevated original, and replacement window. No geometry is touched.
 class Window:

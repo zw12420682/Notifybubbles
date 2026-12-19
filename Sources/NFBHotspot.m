@@ -1,3 +1,4 @@
+#import "NFBOpenMultiScreen.h"
 #import "NFBHotspot.h"
 #import "NFBHotspotPolicy.h"
 #import "NFBHotspotAdapters.h"
@@ -79,6 +80,7 @@ static BOOL NFBDisableHotspot(void) {
     return NFBMISSetOff(NFBHotspotManager());
 }
 static void NFBCheckHotspot(void) {
+    if (NFBMultiPaused()) { policy=(NFBHotspotPolicy){0}; return; }
     if (!NSThread.isMainThread || !configured) return;
     int state=-1; long long clients=-1; NFBReadHotspot(&state,&clients);
     static BOOL reportedUnavailable;

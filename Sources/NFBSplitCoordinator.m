@@ -1,3 +1,4 @@
+#import "NFBOpenMultiScreen.h"
 #import "NFBSplitCoordinator.h"
 #include <math.h>
 extern id<NFBSplitBackend> NFBCreateOpenSplitBackend(void);
@@ -68,13 +69,14 @@ extern id<NFBSplitBackend> NFBCreateOpenSplitBackend(void);
 }
 - (void)schedulePortraitRestoreAfter:(NSTimeInterval)delay {
     if (!self.enabled || self.locked || self.keyboard) return;
+    NSUInteger pauseEpoch=NFBMultiPauseEpoch();
     NSUInteger generation=self.generation, operation=self.operationEpoch;
     id<NFBSplitBackend> backend=self.backend;
     NSString *scene=[backend sceneIdentity];
     __weak NFBSplitCoordinator *weakSelf=self;
     [self enqueueKeyboardCheck:^{
         NFBSplitCoordinator *core=weakSelf;
-        if (!core || core.generation!=generation || core.operationEpoch!=operation || core.backend!=backend ||
+        if (NFBMultiPaused() || pauseEpoch!=NFBMultiPauseEpoch() || !core || core.generation!=generation || core.operationEpoch!=operation || core.backend!=backend ||
             !core.enabled || core.locked || core.keyboard ||
             ![[backend sceneIdentity] isEqualToString:scene]) return;
         [backend restorePortraitPlacement];
@@ -86,16 +88,19 @@ extern id<NFBSplitBackend> NFBCreateOpenSplitBackend(void);
     self.snapshot=nil;
 }
 - (BOOL)closeCurrentWindow {
+    if (NFBMultiPaused()) return NO;
     if (!self.enabled || self.locked || self.updating) return NO;
     [self beginUserWindowOperation];
     return [self.backend closeCurrentWindow];
 }
 - (BOOL)fullscreenCurrentWindow {
+    if (NFBMultiPaused()) return NO;
     if (!self.enabled || self.locked || self.updating) return NO;
     [self beginUserWindowOperation];
     return [self.backend fullscreenCurrentWindow];
 }
 - (BOOL)rotateWindow:(UIView *)window {
+    if (NFBMultiPaused()) return NO;
     if (!self.enabled || self.locked || self.updating || !window) return NO;
     [self beginUserWindowOperation];
     return [self.backend rotateWindow:window];

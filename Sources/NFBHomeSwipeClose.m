@@ -1,3 +1,4 @@
+#import "NFBOpenMultiScreen.h"
 #import "NFBHomeSwipeClose.h"
 #import "NFBHomeSwipePolicy.h"
 #import "NFBWindowControls.h"
@@ -42,7 +43,7 @@ static BOOL NFBHomeSwipeUnlocked(void) {
     return lock && !NFBCheckedBool(lock, @"isUILocked", YES);
 }
 static BOOL NFBHomeSwipeSessionValid(NFBHomeSwipeSession *session) {
-    if (session.invalid || !NFBHomeSwipeEnabled || !NFBHomeSwipeUnlocked() ||
+    if (session.invalid || NFBMultiPaused() || !NFBHomeSwipeEnabled || !NFBHomeSwipeUnlocked() ||
         session.configuration != NFBHomeSwipeConfiguration ||
         session.operationEpoch != NFBSplitCoordinator.shared.operationEpoch) return NO;
     UIView *target = session.target;
@@ -57,7 +58,7 @@ static BOOL NFBHomeSwipeSessionValid(NFBHomeSwipeSession *session) {
         !NFBCheckedBool(target, @"isClosingWithKeepAliveAnimation", YES);
 }
 static NFBHomeSwipeSession *NFBHomeSwipeBegin(id manager, id tongue, double distance, double velocity) {
-    if (!NFBHomeSwipeEnabled || !NFBHomeSwipeUnlocked() ||
+    if (NFBMultiPaused() || !NFBHomeSwipeEnabled || !NFBHomeSwipeUnlocked() ||
         NFBGet(manager, @"deckGrabberTongue") != tongue) return nil;
     id value = NFBGet(tongue, @"edgePullGestureRecognizer");
     if (![value isKindOfClass:UIPanGestureRecognizer.class] ||

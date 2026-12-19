@@ -6,7 +6,7 @@ s=(root/'Sources/NFBHomeSwipeClose.m').read_text()
 w=(root/'Sources/NFBWindowControls.m').read_text()
 m=(root/'Sources/NFBManager.m').read_text()
 t=(root/'Sources/Tweak.m').read_text()
-assert 'NFBConfigureHomeSwipeClose(self.enabled)' in m
+assert 'NFBConfigureHomeSwipeClose(self.enabled && !NFBMultiPaused())' in m
 assert 'NFBInstallHomeSwipeClose();' in t
 assert 'Sources/NFBHomeSwipeClose.m' in (root/'Makefile').read_text()
 for phase in ('Began','Updated','Ended','Canceled'):

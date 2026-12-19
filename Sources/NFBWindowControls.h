@@ -30,3 +30,5 @@ CGRect NFBWindowFrameInView(UIView *window, UIView *root);
 @property(nonatomic) BOOL classAvailable, sceneAvailable;
 @end
 NFBOpenWindowObservation *NFBCaptureOpenWindows(void);
+
+void NFBPreserveCurrentSplitPlacement(void);

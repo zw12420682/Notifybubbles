@@ -3,7 +3,14 @@
 #import "NFBDebugLog.h"
 #import "NFBPrivate.h"
 static BOOL NFBMultiRequestPending, NFBMultiKnownEnabled;
-static NSUInteger NFBMultiRequestToken;
+static NSUInteger NFBMultiRequestToken, NFBPauseEpoch;
+static BOOL NFBPauseLast;
+BOOL NFBMultiPaused(void) {
+    BOOL paused=NFBMultiRequestPending || NFBMultiKnownEnabled;
+    if (paused!=NFBPauseLast) { NFBPauseLast=paused; ++NFBPauseEpoch; }
+    return paused;
+}
+NSUInteger NFBMultiPauseEpoch(void) { (void)NFBMultiPaused(); return NFBPauseEpoch; }
 static BOOL NFBMultiBridgeCompatible(id bridge) {
     NSMethodSignature *query=NFBSignature(bridge,NSSelectorFromString(@"queryBarGestureCommandState:completion:"));
     NSMethodSignature *toggle=NFBSignature(bridge,NSSelectorFromString(@"toggleMultiScreenMode"));
@@ -29,12 +36,12 @@ void NFBEnableOpenMultiScreen(void (^completion)(BOOL,NSString *)) {
         completion(NO,@"Open 多屏接口不可用或设备已锁定，未更改设置");return;
     }
     if (NFBMultiRequestPending) { completion(NO,@"正在确认 Open 多屏状态");return; }
-    NFBMultiRequestPending=YES;
+    NFBMultiRequestPending=YES; (void)NFBMultiPaused();
     NSUInteger token=++NFBMultiRequestToken;
     __block BOOL finished=NO, responded=NO;
     void (^finish)(BOOL,NSString *)=^(BOOL success,NSString *message){
         if (finished || token!=NFBMultiRequestToken) return;
-        finished=YES;NFBMultiRequestPending=NO;completion(success,message);
+        finished=YES;NFBMultiRequestPending=NO;(void)NFBMultiPaused();completion(success,message);
     };
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW,3*NSEC_PER_SEC),dispatch_get_main_queue(),^{
         finish(NO,@"Open 多屏状态确认超时，未继续切换");
@@ -55,7 +62,7 @@ void NFBEnableOpenMultiScreen(void (^completion)(BOOL,NSString *)) {
                         @try { NFBQueryMulti(bridge,^(BOOL known,BOOL active){
                             dispatch_async(dispatch_get_main_queue(),^{
                                 if (finished || token!=NFBMultiRequestToken) return;
-                                NFBMultiKnownEnabled=known && active;
+                                if (known) NFBMultiKnownEnabled=active;
                                 finish(known && active,known && active ? @"Open 多屏已开启" : @"已请求开启，尚未确认 Open 多屏生效");
                             });
                         }); } @catch (__unused NSException *error) { finish(NO,@"Open 多屏状态确认失败"); }
@@ -80,4 +87,34 @@ void NFBObserveNativeLandscapeMultiScreen(NSArray *windows) {
     NFBEnableOpenMultiScreen(^(BOOL success,NSString *message){
         NFBInfoLog(@"native-landscape-multi: success=%d %@",success,message);
     });
+}
+
+static BOOL NFBMultiRefreshPending;
+static NSTimeInterval NFBMultiLastRefresh;
+static NSUInteger NFBMultiRefreshToken;
+void NFBRefreshOpenMultiScreenState(void (^changed)(void)) {
+    if (!NSThread.isMainThread || NFBMultiRequestPending || !NFBMultiUnlocked()) return;
+    NSTimeInterval now=NSProcessInfo.processInfo.systemUptime;
+    if (NFBMultiRefreshPending || now-NFBMultiLastRefresh<0.5) return;
+    id bridge=NSClassFromString(@"TOJBBarGestureBridge");
+    if (!NFBMultiBridgeCompatible(bridge)) return;
+    NFBMultiLastRefresh=now; NFBMultiRefreshPending=YES;
+    NSUInteger token=++NFBMultiRefreshToken, operation=NFBMultiRequestToken;
+    void (^finish)(void)=^{ if (token==NFBMultiRefreshToken) NFBMultiRefreshPending=NO; };
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,3*NSEC_PER_SEC),dispatch_get_main_queue(),^{
+        if (token==NFBMultiRefreshToken && NFBMultiRefreshPending) {
+            NFBMultiRefreshPending=NO; ++NFBMultiRefreshToken;
+        }
+    });
+    @try { NFBQueryMulti(bridge,^(BOOL supported,BOOL active){
+        dispatch_async(dispatch_get_main_queue(),^{
+            if (token!=NFBMultiRefreshToken || !NFBMultiRefreshPending) return;
+            finish();
+            if (!supported || !NFBMultiUnlocked() || NFBMultiRequestPending || operation!=NFBMultiRequestToken) return;
+            BOOL different=NFBMultiKnownEnabled!=active;
+            NFBMultiKnownEnabled=active;
+            (void)NFBMultiPaused();
+            if (different && changed) changed();
+        });
+    }); } @catch (__unused NSException *error) { finish(); }
 }
