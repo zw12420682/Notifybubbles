@@ -15,7 +15,7 @@ name: Build DEB (rootless + roothide)
 on:
   workflow_dispatch:
   push:
-    branches: [feat/lite-multi-rail-state]
+    branches: [feat/lite-moved-edge]
     paths-ignore: ['**.md']
 
 permissions:

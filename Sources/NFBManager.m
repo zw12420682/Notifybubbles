@@ -1918,7 +1918,15 @@ static NSString *NFBFrontmostAppID(void) {
     BOOL home = NFBCurrentWindowState().home;
     // Outside a split the column has two states: collapsed (only apps with unread
     // notifications) and expanded (everything, auto-collapses after 5s).
-    BOOL split = floatingApp.length > 0;
+    // Presentation only: a moved Open pane remains a real, protected window.
+    CGRect presentationFrame=layoutSnapshot.lowerFrame;
+    CGRect presentationBounds=self.window.rootViewController.view.bounds;
+    BOOL presentationKnown=!CGRectIsNull(presentationFrame) && !CGRectIsEmpty(presentationFrame) &&
+        isfinite(presentationFrame.origin.x) && isfinite(CGRectGetMaxY(presentationFrame));
+    BOOL cornerPresentation=presentationKnown ?
+        (fabs(CGRectGetMinX(presentationFrame)-CGRectGetMinX(presentationBounds))<=4 &&
+         fabs(CGRectGetMaxY(presentationFrame)-CGRectGetMaxY(presentationBounds))<=4) : self.splitLayout;
+    BOOL split = floatingApp.length > 0 && cornerPresentation;
     BOOL collapsed = !split && !self.edgeExpanded;
     // Frontmost fullscreen app. The resolved window state is built once per main
     // runloop turn and shared, so this is a lookup, not an extra tree scan. A
@@ -2163,7 +2171,7 @@ static NSString *NFBFrontmostAppID(void) {
     } else if (!CGRectIsNull(self.lastSplitFrame) && !CGRectIsEmpty(self.lastSplitFrame)) {
         splitFrame = self.lastSplitFrame;
     }
-    BOOL attached = floatingApp.length && !CGRectIsNull(splitFrame) && !CGRectIsEmpty(splitFrame);
+    BOOL attached = split && !CGRectIsNull(splitFrame) && !CGRectIsEmpty(splitFrame);
     // Split rail follows native windows anywhere; stow/lock/keyboard rules remain.
     BOOL hideForPosition = NO;
     root.userInteractionEnabled = !hideForPosition;
@@ -2177,7 +2185,7 @@ static NSString *NFBFrontmostAppID(void) {
     // screen. A fullscreen app, the desktop, landscape/mini-only, or a split
     // parked away from the corner restore native visibility; the adapter separately
     // keeps the fullscreen tray closed and other eligible states expanded.
-    NFBUpdateOpenEdgeSplitIconsVisible(floatingApp.length > 0 && !hideForPosition);
+    NFBUpdateOpenEdgeSplitIconsVisible(split && !hideForPosition);
 
     BOOL attachmentChanged = attached != self.splitRailActive;
     self.splitRailActive = attached;
@@ -2189,7 +2197,7 @@ static NSString *NFBFrontmostAppID(void) {
         !isfinite(splitA.size.width) || !isfinite(splitA.size.height)) splitA = CGRectZero;
     BOOL usableSplit = isfinite(CGRectGetMaxX(splitA)) && isfinite(CGRectGetMaxY(splitA)) &&
         CGRectGetWidth(splitA) > 0 && CGRectGetHeight(splitA) > 0;
-    BOOL splitNow = floatingApp.length > 0 && usableSplit;
+    BOOL splitNow = split && usableSplit;
     self.splitLayout = splitNow;
     NSUInteger notifiedCount = self.notifiedCount;
     // The hidden column has nothing to clear when no notification is queued, so
