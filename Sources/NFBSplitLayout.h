@@ -16,7 +16,9 @@ static inline NFBSplitMovieTarget NFBSplitPlanMovie(double areaX,double areaY,do
     double w=fabs(basis.a)*boundsW+fabs(basis.c)*boundsH;
     double h=fabs(basis.b)*boundsW+fabs(basis.d)*boundsH;
     if (w<1 || h<1) return t;
-    t.scale=fmin((lowerY-areaY-gap)/h,areaW/w);
+    // Never enlarge the Open-owned outer window. Its native relayout may
+    // rewrite bounds while retaining transform; enlargement creates feedback.
+    t.scale=fmin(1.0,fmin((lowerY-areaY-gap)/h,areaW/w));
     if (t.scale<=0 || !isfinite(t.scale)) return t;
     t.width=w*t.scale;t.height=h*t.scale;
     t.x=areaX+areaW/2;t.y=lowerY-gap-t.height/2;t.valid=true;
