@@ -85,7 +85,7 @@
             <key>defaults</key><string>local.notifybubbles</string>
             <key>default</key><real>100</real>
             <key>min</key><real>50</real>
-            <key>max</key><real>100</real>
+            <key>max</key><real>150</real>
             <key>showValue</key><true/>
         </dict>
 		<dict>

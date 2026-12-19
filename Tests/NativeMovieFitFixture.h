@@ -49,6 +49,9 @@ static void NFBRunNativeFitTests(void) {
  if (fabs(video.visualScale-fullScale*.5)>.001) [NSException raise:@"Fit" format:@"slider not absolute half size"];
  NFBConfigureMovieSize(100);NFBApplyNativeMovieFit(video,lower,area);
  if (fabs(video.visualScale-fullScale)>.001) [NSException raise:@"Fit" format:@"slider restore accumulated scale"];
+ NFBConfigureMovieSize(150);NFBApplyNativeMovieFit(video,lower,area);
+ if (fabs(video.visualScale-fullScale*1.5)>.001) [NSException raise:@"Fit" format:@"150 percent clamped back to safe fit"];
+ NFBConfigureMovieSize(100);NFBApplyNativeMovieFit(video,lower,area);
  NFBEndNativeMovieFit(video);
  if (fabs(video.visualScale-.462)>.001) [NSException raise:@"Fit" format:@"original scale not restored"];
  NFBApplyNativeMovieFit(video,lower,area);

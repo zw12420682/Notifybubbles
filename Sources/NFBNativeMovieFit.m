@@ -24,7 +24,7 @@ static BOOL NFBFitHooksReady;
 static double NFBMovieSizeFactor=1;
 void NFBConfigureMovieSize(double percent) {
     if (!NSThread.isMainThread) return;
-    NFBMovieSizeFactor=isfinite(percent) ? fmax(.5,fmin(1,percent/100.0)) : 1;
+    NFBMovieSizeFactor=isfinite(percent) ? fmax(.5,fmin(1.5,percent/100.0)) : 1;
 }
 static double NFBFitScale(id v) {
     return ((double(*)(id,SEL))objc_msgSend)(v,NSSelectorFromString(@"visualScale"));
@@ -126,7 +126,7 @@ BOOL NFBApplyNativeMovieFit(UIView *view,CGRect lower,CGRect area) {
         double room=lower.origin.y-4-safe.y;
         // Native minimum scale may exceed available area: external correction
         // can only SHRINK, never enlarge. The native content mapping stays owned.
-        double shrink=fmin(1,fmin(area.size.width/MAX(1,actual.size.width),room/MAX(1,actual.size.height)));
+        double shrink=NFBMovieSizeFactor>1 ? 1 : fmin(1,fmin(area.size.width/MAX(1,actual.size.width),room/MAX(1,actual.size.height)));
         if (shrink<=0 || !isfinite(shrink)) return YES;
         if (shrink<0.999) view.transform=CGAffineTransformScale(view.transform,shrink,shrink);
         view.center=CGPointMake(target.x,target.y);lease.appliedCenter=view.center;
