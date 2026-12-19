@@ -338,7 +338,8 @@ static double NFBNumber(NSString *key, double fallback) {
 @property(nonatomic) CFTimeInterval lastClearAt;
 @property(nonatomic) CFTimeInterval lastClearTapAt;
 @property(nonatomic) CFTimeInterval lastSweepLogAt;
-@property(nonatomic) NSUInteger clearEpoch;
+@property(nonatomic) NSUInteger clearEpoch, lockCleanupEpoch;
+@property(nonatomic,strong) NSMutableSet<NSString *> *pendingExitRows;
 @property(nonatomic) NSUInteger exitEpoch;
 @property(nonatomic,strong) NSMutableDictionary<NSString *,NSNumber *> *retractTokens;
 @property(nonatomic) NSUInteger presentationEpoch;
@@ -436,6 +437,7 @@ static double NFBNumber(NSString *key, double fallback) {
 - (void)openApp:(NSString *)app;
 - (void)showOpenNotice:(NSString *)message;
 - (BOOL)isLocked;
+- (void)cancelLockedCleanup;
 - (void)clearBackground;
 - (void)sweepAwayBubbles:(NSArray<NSString *> *)apps exitVersions:(NSDictionary *)exitVersions;
 - (void)shakeBubble:(NFBBubble *)button;
@@ -565,6 +567,7 @@ static const CFTimeInterval kTickReconcileInterval = 2.0;
     self.verticalPosition = NFBPosition(NFBNumber(@"EdgeVerticalPosition", NFBNumber(@"VerticalPosition", 0.7)));
     BOOL nextEnabled = NFBPreference(@"Enabled", YES);
     if (self.enabled != nextEnabled) { ++self.exitEpoch; ++self.presentationEpoch; }
+    if (self.enabled && !nextEnabled) [self cancelLockedCleanup];
     self.enabled = nextEnabled;
     NFBConfigureHomeSwipeClose(self.enabled);
     NFBConfigureDebugLogging(NFBPreference(@"DebugLogging", NO));
@@ -767,7 +770,24 @@ static NSString *NFBFrontmostAppID(void) {
     }
 }
 
+- (void)cancelLockedCleanup {
+    ++self.lockCleanupEpoch; ++self.clearEpoch;
+    self.clearingBackground=NO;
+    if (self.pendingExitRows.count) {
+        [self.dismissedSwitcher minusSet:self.pendingExitRows];
+        [self.closingApps minusSet:self.pendingExitRows];
+        [self.pendingExitRows removeAllObjects];
+        self.tickForcedRefresh=YES;
+    }
+}
+- (BOOL)cleanupAllowed:(NSUInteger)token {
+    if (token!=self.lockCleanupEpoch || !self.enabled) return NO;
+    if (![self isLocked]) return YES;
+    [self cancelLockedCleanup]; return NO;
+}
 - (void)clearBackground {
+    if (!self.enabled || [self isLocked]) return;
+    NSUInteger lockToken=self.lockCleanupEpoch;
     // A second clear while the first one is still sweeping would run the exit
     // requests and the animation twice: the column blinks out, comes back, and
     // leaves again. One clear owns the column until it settled.
@@ -824,11 +844,17 @@ static NSString *NFBFrontmostAppID(void) {
     NSUInteger exitEpoch = self.exitEpoch;
     // Rows leave on the press, not on the first accepted request: the column must
     // react immediately while the exits are still being dispatched.
-    for (NSString *app in targets) [self.dismissedSwitcher addObject:app];
+    if (!self.pendingExitRows) self.pendingExitRows=[NSMutableSet set];
+    for (NSString *app in targets) {
+        if (![self.dismissedSwitcher containsObject:app]) [self.pendingExitRows addObject:app];
+        [self.dismissedSwitcher addObject:app];
+    }
     [self sweepAwayBubbles:targets exitVersions:exitVersions];
     [targets enumerateObjectsUsingBlock:^(NSString *app, NSUInteger index, __unused BOOL *stop) {
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)((0.05 + index * 0.12) * NSEC_PER_SEC)),
             dispatch_get_main_queue(), ^{
+                if (![self cleanupAllowed:lockToken]) return;
+                [self.pendingExitRows removeObject:app];
                 NFBInvalidateWindowState();
                 NFBWindowState *state = NFBCurrentWindowState();
                 BOOL protected = [app isEqual:state.frontApp] || [app isEqual:state.floatingApp] ||
@@ -864,6 +890,7 @@ static NSString *NFBFrontmostAppID(void) {
                 dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.6 * NSEC_PER_SEC)),
                     dispatch_get_main_queue(), ^{
                         NFBInvalidateWindowState();
+                        if (![self cleanupAllowed:lockToken]) return;
                         NFBWindowState *latest = NFBCurrentWindowState();
                         BOOL nowProtected = [app isEqual:latest.frontApp] || [app isEqual:latest.floatingApp] ||
                             [app isEqual:front] || [app isEqual:floating] || [app isEqual:NFBTrollVisibleApp()];
@@ -1450,6 +1477,7 @@ static NSString *NFBFrontmostAppID(void) {
     // comparison can see (this tick's own edgeExpanded is already folded).
     BOOL dirty = collapseDue;
     BOOL locked = [self isLocked];
+    if (locked && !self.lastLocked) [self cancelLockedCleanup];
     self.tickActiveFloating = NFBTrollVisibleApp();
     // Resolve the window state once per tick: the frontmost app, the home screen
     // and the split all come from the same main-queue snapshot, so an unreadable
@@ -1567,10 +1595,13 @@ static NSString *NFBFrontmostAppID(void) {
 }
 - (void)closeAppsInOrder:(NSArray<NSString *> *)apps {
     NSDictionary *versions = [self.generations copy];
-    NSUInteger epoch=self.exitEpoch;
+    NSUInteger epoch=self.exitEpoch, lockToken=self.lockCleanupEpoch;
     [apps enumerateObjectsUsingBlock:^(NSString *app, NSUInteger index, __unused BOOL *stop) {
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(index * 0.16 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-            if (self.exitEpoch!=epoch) return;
+            if (self.exitEpoch!=epoch || self.lockCleanupEpoch!=lockToken) return;
+            if ([self.closingApps containsObject:app] && [self isLocked]) {
+                [self cancelLockedCleanup]; return;
+            }
             // A notification or reopened switcher card received after this snapshot survives.
             if (self.generations[app] != versions[app] && ![self.generations[app] isEqual:versions[app]]) return;
             [self.burstApps addObject:app];
@@ -2958,6 +2989,8 @@ static NSString *NFBFrontmostAppID(void) {
         [self showOpenNotice:@"TrollOpen 全屏接口不可用，请确认已安装适配的 1.3.7 隐根版并重启桌面"];
 }
 - (void)closeBubble:(NFBBubble *)button {
+    if (!self.enabled || [self isLocked]) return;
+    NSUInteger lockToken=self.lockCleanupEpoch;
     self.lastClearTapAt = CACurrentMediaTime();
     if (self.buttons[button.appID] != button) return;
     if (![self acceptGestureForKey:button.appID ?: @"close"]) return;
@@ -2970,6 +3003,8 @@ static NSString *NFBFrontmostAppID(void) {
     // Suppress touch-up activation while the queued burst removes this control.
     button.opening = YES;
     button.userInteractionEnabled = NO;
+    if (!self.pendingExitRows) self.pendingExitRows=[NSMutableSet set];
+    if (![self.dismissedSwitcher containsObject:app]) [self.pendingExitRows addObject:app];
     [self.dismissedSwitcher addObject:app];
     [self.closingApps addObject:app];
     [self closeAppsInOrder:@[app]];
@@ -2982,6 +3017,10 @@ static NSString *NFBFrontmostAppID(void) {
     // Let the burst read first, then terminate the process behind it.
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.35 * NSEC_PER_SEC)),
                    dispatch_get_main_queue(), ^{
+        if (![self cleanupAllowed:lockToken]) {
+            [self.closingApps removeObject:app]; return;
+        }
+        [self.pendingExitRows removeObject:app];
         NFBDebugLog(@"gesture: long press on app %@ -> terminate", app);
         NFBInvalidateWindowState();
         NFBWindowState *state = NFBCurrentWindowState();

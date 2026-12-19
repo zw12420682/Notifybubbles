@@ -21,7 +21,9 @@ extern void MSHookMessageEx(Class,SEL,IMP,IMP *);
 @end
 @implementation NFBNativeMovieLease @end
 static NSMapTable<UIView *,NFBNativeMovieLease *> *NFBFitLeases;
-static NSHashTable<UIView *> *NFBFitManual;
+// Manual intent survives a lease ending, but not a new slider revision.
+static NSMapTable<UIView *,NSNumber *> *NFBFitManual;
+static NSMapTable<UIView *,NSHashTable<UIGestureRecognizer *> *> *NFBActiveFitPans;
 static BOOL NFBFitHooksReady;
 static double NFBMovieSizeFactor=1;
 static NSUInteger NFBMovieSizeRevision;
@@ -68,7 +70,7 @@ void NFBEndNativeMovieFit(UIView *view) {
         BOOL same=view.superview==lease.parent && view.window==lease.host &&
             NFBFitDirection(view,@"sceneOrientation")==lease.scene &&
             NFBFitDirection(view,@"containerOrientation")==lease.container;
-        BOOL manual=[NFBFitManual containsObject:view];
+        BOOL manual=[NFBFitManual objectForKey:view]!=nil;
         if (NFBNativeFitCanRestore(&state,NFBFitScale(view),same,manual)) {
             BOOL ownCenter=CGPointEqualToPoint(view.center,lease.appliedCenter);
             NFBFitRefresh(view,state.original);
@@ -90,8 +92,13 @@ BOOL NFBApplyNativeMovieFit(UIView *view,CGRect lower,CGRect area) {
     }
     @try {
         NFBNativeMovieLease *lease=[NFBFitLeases objectForKey:view];
-        BOOL reapply=lease && lease.sizeRevision!=NFBMovieSizeRevision;
-        if ([NFBFitManual containsObject:view] && !reapply) {
+        NSNumber *manualRevision=[NFBFitManual objectForKey:view];
+        BOOL reapply=manualRevision ? manualRevision.unsignedIntegerValue!=NFBMovieSizeRevision :
+            (lease && lease.sizeRevision!=NFBMovieSizeRevision);
+        for (UIGestureRecognizer *pan in [NFBActiveFitPans objectForKey:view]) {
+            if (pan.state==UIGestureRecognizerStateBegan || pan.state==UIGestureRecognizerStateChanged) return YES;
+        }
+        if (manualRevision && !reapply) {
             if (lease && NSProcessInfo.processInfo.systemUptime-lease.lastReasonLog>3) {
                 lease.lastReasonLog=NSProcessInfo.processInfo.systemUptime;
                 NFBDebugLog(@"native-fit-yielded: target=%p reason=manual-or-external revision=%lu",view,(unsigned long)lease.sizeRevision);
@@ -134,18 +141,18 @@ BOOL NFBApplyNativeMovieFit(UIView *view,CGRect lower,CGRect area) {
         if (reapply) {
             // Explicit setting change opts this pane back into automatic size.
             // Restore on exit to the user's CURRENT geometry, not pre-drag data.
-            BOOL yielded=state.relinquished || [NFBFitManual containsObject:view] ||
+            BOOL yielded=state.relinquished || manualRevision!=nil ||
                 (state.owns && !NFBNativeFitSameScale(NFBFitScale(view),state.applied));
             if (yielded) {
                 lease.originalCenter=view.center;lease.originalTransform=view.transform;
                 state=(NFBNativeFitOwnership){0};
             }
             lease.sizeRevision=NFBMovieSizeRevision;
-            [NFBFitManual removeObject:view];
+            [NFBFitManual removeObjectForKey:view];
             NFBDebugLog(@"native-fit-reapply: target=%p revision=%lu",view,(unsigned long)NFBMovieSizeRevision);
         }
         if (!NFBNativeFitCanApply(&state,NFBFitScale(view),NO)) {
-            lease.ownership=state;[NFBFitManual addObject:view];
+            lease.ownership=state;[NFBFitManual setObject:@(NFBMovieSizeRevision) forKey:view];
             NFBDebugLog(@"native-fit-yielded: target=%p reason=scale-changed current=%.5f previous=%.5f",view,NFBFitScale(view),state.applied);
             return YES;
         }
@@ -182,8 +189,13 @@ static void NFBFitManualAction(id self,SEL cmd,id gesture,NSUInteger index) {
     if (NSThread.isMainThread && [gesture isKindOfClass:UIGestureRecognizer.class]) {
         UIGestureRecognizerState state=[(UIGestureRecognizer *)gesture state];
         if (state==UIGestureRecognizerStateBegan || state==UIGestureRecognizerStateChanged) {
-            if (!NFBFitManual) NFBFitManual=[NSHashTable weakObjectsHashTable];
-            [NFBFitManual addObject:self];
+            NSHashTable *pans=[NFBActiveFitPans objectForKey:self];
+            if (!pans) {
+                pans=[NSHashTable weakObjectsHashTable];
+                [NFBActiveFitPans setObject:pans forKey:self];
+            }
+            [pans addObject:gesture];
+            [NFBFitManual setObject:@(NFBMovieSizeRevision) forKey:self];
             NFBNativeMovieLease *lease=[NFBFitLeases objectForKey:self];
             if (lease) { NFBNativeFitOwnership own=lease.ownership;own.owns=NO;own.relinquished=YES;lease.ownership=own; }
         }
@@ -206,7 +218,8 @@ void NFBInstallNativeMovieFit(void) {
         NSMethodSignature *sig=[NSMethodSignature signatureWithObjCTypes:method_getTypeEncoding(methods[i])];
         if (sig.numberOfArguments!=3 || strcmp(sig.methodReturnType,@encode(void)) || strcmp([sig getArgumentTypeAtIndex:2],@encode(id))) return;
     }
-    NFBFitManual=[NSHashTable weakObjectsHashTable];
+    NFBFitManual=[NSMapTable weakToStrongObjectsMapTable];
+    NFBActiveFitPans=[NSMapTable weakToStrongObjectsMapTable];
     for (NSUInteger i=0;i<4;i++) {
         SEL sel=sel_registerName(names[i]);
         class_addMethod(cls,sel,method_getImplementation(methods[i]),method_getTypeEncoding(methods[i]));

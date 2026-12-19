@@ -68,6 +68,9 @@ static void NFBRunNativeFitTests(void) {
  if (fabs(video.visualScale-.61)>.001) [NSException raise:@"Fit" format:@"manual scale overwritten"];
  // Explicit slider input must resume this SAME manually-yielded pane.
  NFBConfigureMovieSize(50);NFBApplyNativeMovieFit(video,lower,area);
+ NFBCheck(fabs(video.visualScale-.61)<.001,@"slider stole active pan");
+ pan.fixtureState=UIGestureRecognizerStateEnded;[video handlePan:pan];
+ NFBApplyNativeMovieFit(video,lower,area);
  if (fabs(video.visualScale-fullScale*.5)>.001) [NSException raise:@"Fit" format:@"explicit slider did not resume yielded pane"];
  if (fabs(CGRectGetMaxY(video.frame)-baselineBottom)>.01) [NSException raise:@"Fit" format:@"50 percent bottom drift"];
  for (int i=0;i<20;i++) {
@@ -76,5 +79,20 @@ static void NFBRunNativeFitTests(void) {
  }
  NFBEndNativeMovieFit(video);
  if (fabs(video.visualScale-.61)>.001) [NSException raise:@"Fit" format:@"resume exit overwrote user baseline"];
+ // New manual gesture before a lease; stale slider must not beat newer drag.
+ NFBConfigureMovieSize(90);pan.fixtureState=UIGestureRecognizerStateBegan;
+ [video handlePan:pan];video.visualScale=.49;
+ pan.fixtureState=UIGestureRecognizerStateEnded;[video handlePan:pan];
+ NFBConfigureMovieSize(90);NFBApplyNativeMovieFit(video,lower,area);
+ NFBCheck(!NFBNativeMovieFitCaptured(video) && fabs(video.visualScale-.49)<.001,@"same setting overrides manual without lease");
+ NFBConfigureMovieSize(80);NFBApplyNativeMovieFit(video,lower,area);
+ NFBCheck(fabs(video.visualScale-fullScale*.8)<.001,@"slider cannot resume without lease");
+ NFBConfigureMovieSize(100);pan.fixtureState=UIGestureRecognizerStateChanged;
+ [video handlePan:pan];video.visualScale=.53;pan.fixtureState=UIGestureRecognizerStateEnded;
+ [video handlePan:pan];NFBApplyNativeMovieFit(video,lower,area);
+ NFBCheck(fabs(video.visualScale-.53)<.001,@"older slider won over later pan");
+ NFBEndNativeMovieFit(video);NFBConfigureMovieSize(70);NFBApplyNativeMovieFit(video,lower,area);
+ NFBCheck(fabs(video.visualScale-fullScale*.7)<.001,@"ended lease blocks newer setting");
+ NFBEndNativeMovieFit(video);NFBCheck(fabs(video.visualScale-.53)<.001,@"lost manual baseline");
  host.hidden=YES;
 }
