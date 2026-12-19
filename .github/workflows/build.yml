@@ -15,7 +15,7 @@ name: Build DEB (rootless + roothide)
 on:
   workflow_dispatch:
   push:
-    branches: [main, master, refactor/unified-split-core, fix/movie-mini-4920, feat/rail-stow, feat/home-swipe-close, fix/home-swipe-movie-persist, fix/device-feedback-4935, fix/movie-desktop-handoff, fix/remove-close-add-background, fix/split-four-background, fix/movie-touch-park, fix/movie-stable-pane, fix/movie-keyboard-pane, fix/movie-swipe-start, fix/movie-desktop-visible, fix/edge-four, fix/home-return-trace, fix/movie-upper-close, fix/upper-close-size, fix/upper-close-glyph, fix/upper-close-only, fix/movie-swipe-layout, fix/swipe-exact-front, fix/stow-quarter-swipe]
+    branches: [fix/full-layout-stability]
     paths-ignore: ['**.md']
 
 permissions:
@@ -80,6 +80,7 @@ jobs:
           python3 scripts/test_package_parser.py
       - name: Test home swipe ownership and native target safety
         run: |
+          python3 scripts/test_full_stability.py
           python3 scripts/test_home_swipe.py
           python3 scripts/test_movie_persistent_desktop.py
           python3 scripts/test_device_feedback.py
@@ -123,7 +124,7 @@ jobs:
 
   build:
     needs: test
-    runs-on: macos-15-intel
+    runs-on: macos-15
     timeout-minutes: 35
     strategy:
       fail-fast: false
@@ -153,7 +154,17 @@ jobs:
           path: ${{ env.THEOS }}
           key: theos-${{ env.THEOS_REF }}-v1
       - name: Install packaging tools
-        run: brew install ldid xz dpkg
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          export HOMEBREW_NO_AUTO_UPDATE=1
+          missing=()
+          command -v ldid >/dev/null || missing+=(ldid)
+          command -v xz >/dev/null || missing+=(xz)
+          command -v dpkg-deb >/dev/null || missing+=(dpkg)
+          if (( ${#missing[@]} )); then brew install "${missing[@]}"; fi
+          command -v ldid
+          dpkg-deb --version
       - name: Install pinned RootHide Theos and iOS SDK
         run: |
           set -euo pipefail

@@ -7,7 +7,7 @@ assert 'NFBReplaceMoviePaneWithAnchor(window, retained, anchor)' in s
 print('PASS: stable movie pane used independently of transient portrait, including house action')
 
 keyboard=s[b:s.index('movieLowerScreen =',b)]
-assert 'NFBKeyboardVisible() && moviePortrait.window' in keyboard
+assert 'if (moviePortrait.window)' in keyboard
 assert 'convertRect:moviePortrait.bounds toView:parent' in keyboard
 assert 'if (NFBMovieValidLower(keyboardLower,area)) lower=keyboardLower;' in keyboard
 assert 'movieDesktopAnchor.frame' not in keyboard

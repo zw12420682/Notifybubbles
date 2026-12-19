@@ -25,6 +25,7 @@ static BOOL NFBMovieValidLower(CGRect frame, CGRect area) {
 static __weak UIView *lastWindow;
 static NSString *lastApp;
 static NSUInteger placementGeneration;
+static NSHashTable<UIView *> *completedInitialPlacement;
 static UIView *movieDesktopAnchor;
 static BOOL movieIsActive;
 // Rail-only reference. Never populated from the resized desktop proxy.
@@ -279,7 +280,11 @@ void NFBObserveSplitPlacement(NSString *app) {
         UIView *view = object;
         if (lastWindow == view && [lastApp isEqual:app]) return;
         lastWindow = view; lastApp = [app copy];
+        if (!completedInitialPlacement) completedInitialPlacement=[NSHashTable weakObjectsHashTable];
+        if ([completedInitialPlacement containsObject:view]) return;
+        __block BOOL initialApplied=NO;
         NSUInteger generation = ++placementGeneration;
+        NSUInteger operation=NFBSplitCoordinator.shared.operationEpoch;
         __weak UIView *weakWindow = view;
         // Apply the placement immediately: the window should already be in its
         // final position when it appears, not after a visible jump. TrollOpen may
@@ -294,10 +299,14 @@ void NFBObserveSplitPlacement(NSString *app) {
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay * NSEC_PER_SEC)),
                        dispatch_get_main_queue(), ^{
                 UIView *window = weakWindow;
+            if (initialApplied || operation!=NFBSplitCoordinator.shared.operationEpoch) return;
             // Placement follows the actual current window, not the rail fallback.
             NSInteger scene = orientationOf(window, @"sceneOrientation");
             NSInteger container = orientationOf(window, @"containerOrientation");
-            if (scene == 3 || scene == 4 || container == 3 || container == 4) return;
+            if ((scene!=1 && scene!=2) || (container!=1 && container!=2) ||
+                boolStateOf(window,@"miniWindowModeEnabled")!=0 ||
+                boolStateOf(window,@"isTransitioningFromMiniMode")!=0 ||
+                boolStateOf(window,@"isClosingWithKeepAliveAnimation")!=0) return;
             // Open owns portrait geometry while typing. A queued launch retry
             // must not restore 0.86/bottom placement after keyboard adaptation.
             if (NFBKeyboardVisible()) {
@@ -335,6 +344,8 @@ void NFBObserveSplitPlacement(NSString *app) {
                 center.x += CGRectGetMinX(area) - CGRectGetMinX(frame);
                 center.y += CGRectGetMaxY(area) - CGRectGetMaxY(frame);
                 window.center = center;
+                initialApplied=YES;
+                [completedInitialPlacement addObject:window];
                 NFBDebugLog(@"placement: %@ requested scale=0.86 frame=%@", app, NSStringFromCGRect(window.frame));
             } @catch (NSException *exception) { NFBDebugLog(@"placement: %@", exception); }
         });
@@ -783,9 +794,9 @@ BOOL NFBApplyMovieObservation(BOOL enabled, NFBOpenWindowObservation *observatio
                 if (movieDesktopAnchor.superview != parent) [parent addSubview:movieDesktopAnchor];
                 movieDesktopAnchor.frame = lower;
             }
-            // Keep the desktop anchor stable. Only video fitting follows the
-            // live lower app while Open is adapting it for the keyboard.
-            if (NFBKeyboardVisible() && moviePortrait.window) {
+            // Keep the desktop anchor stable. Video fitting alone follows the
+            // valid live lower app after manual resize/move or keyboard changes.
+            if (moviePortrait.window) {
                 CGRect keyboardLower=[moviePortrait convertRect:moviePortrait.bounds toView:parent];
                 if (NFBMovieValidLower(keyboardLower,area)) lower=keyboardLower;
             }

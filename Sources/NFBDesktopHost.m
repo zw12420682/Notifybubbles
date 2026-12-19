@@ -121,6 +121,9 @@ void NFBSetMovieDesktopParked(NSUInteger identifier, BOOL parked) {
         if (active.loweredForMoviePark) active.window.windowLevel=active.originalWindowLevel;
         if (active.window.isKeyWindow && active.previousKeyWindow && !active.previousKeyWindow.hidden)
             [active.previousKeyWindow makeKeyWindow];
+        if (active.window.isKeyWindow)
+            NFBDebugLog(@"desktop-focus: park retained key previous=%p previousHidden=%d previousSame=%d",
+                active.previousKeyWindow,active.previousKeyWindow.hidden,active.previousKeyWindow==active.window);
     } else {
         if (active.loweredForMoviePark && active.window.windowLevel==active.originalWindowLevel)
             active.window.windowLevel=active.hostedWindowLevel;
