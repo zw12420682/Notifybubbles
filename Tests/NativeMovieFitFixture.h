@@ -36,9 +36,12 @@ static void NFBRunNativeFitTests(void) {
  FloatingAppWindow *video=[[FloatingAppWindow alloc] initWithFrame:CGRectMake(0,0,320,180)];
  video.visualScale=.462;[host.rootViewController.view addSubview:video];
  CGRect lower=CGRectMake(0,300,335,544),area=CGRectMake(0,0,390,844);
+ CGFloat safeTop=host.safeAreaInsets.top;
+ for (UIWindow *w in host.windowScene.windows) if (!w.hidden) safeTop=MAX(safeTop,w.safeAreaInsets.top);
+ CGFloat parentTop=[video.superview convertPoint:CGPointMake(0,safeTop) fromView:host].y;
  for (int i=0;i<100;i++) {
   if (!NFBApplyNativeMovieFit(video,lower,area)) [NSException raise:@"Fit" format:@"native transaction refused"];
-  if (fabs(video.center.y-(47+(300-4-47)/2))>.01 || video.frame.size.width>390.01)
+  if (fabs(video.center.y-(parentTop+(300-4-parentTop)/2))>.01 || video.frame.size.width>390.01)
    [NSException raise:@"Fit" format:@"centering/size mismatch"];
  }
  NFBEndNativeMovieFit(video);
