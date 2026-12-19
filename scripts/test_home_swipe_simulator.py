@@ -34,5 +34,9 @@ try:
             text=result.read_text();assert text=='PASS',text
             print('Home swipe native callback ownership + cancellation + target binding: PASS');break
         time.sleep(1)
-    else:raise TimeoutError('Home swipe UIKit fixture did not return')
-finally:run('xcrun','simctl','terminate',udid,bundle)
+    else:
+        reports=pathlib.Path.home()/'Library/Logs/DiagnosticReports'
+        for report in sorted(reports.glob('*HomeSwipe*'),key=lambda p:p.stat().st_mtime)[-2:]:
+            print(report.read_text(errors='replace')[-18000:])
+        raise TimeoutError('Home swipe UIKit fixture did not return')
+finally:subprocess.run(['xcrun','simctl','terminate',udid,bundle],check=False)

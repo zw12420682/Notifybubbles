@@ -81,7 +81,13 @@ BOOL NFBApplyNativeMovieFit(UIView *view,CGRect lower,CGRect area) {
         for (UIWindow *w in host.windowScene.windows) if (!w.hidden) top=MAX(top,w.safeAreaInsets.top);
         if (top<=0 || !isfinite(top)) return lease!=nil;
         CGPoint safe=[view.superview convertPoint:CGPointMake(0,top) fromView:host];
-        CGRect unit=((CGRect(*)(id,SEL))objc_msgSend)(view,NSSelectorFromString(@"fixedVirtualSceneFrame"));
+        CGRect unit=CGRectZero;
+        SEL frameSelector=NSSelectorFromString(@"fixedVirtualSceneFrame");
+#if defined(__x86_64__)
+        ((void(*)(CGRect *,id,SEL))objc_msgSend_stret)(&unit,view,frameSelector);
+#else
+        unit=((CGRect(*)(id,SEL))objc_msgSend)(view,frameSelector);
+#endif
         NSInteger resolved=NFBFitDirection(view,@"resolvedSceneOrientation");
         double uw=unit.size.width,uh=unit.size.height;
         if (resolved==3 || resolved==4) { double temp=uw;uw=uh;uh=temp; }
