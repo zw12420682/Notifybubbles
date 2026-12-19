@@ -3,8 +3,8 @@ import tempfile,subprocess,shutil
 r=Path(__file__).resolve().parents[1]
 m=(r/'Sources/NFBManager.m').read_text();w=(r/'Sources/NFBWindowControls.m').read_text()
 assert 'splitNow && !keyboardUp && self.favoriteApps.count' in m
-assert 'plan.favorites=CGRectMake(left,rowsY,side,available)' in m
-assert 'plan.rail=CGRectMake(right,rowsY,side,available)' in m
+assert 'plan.favorites=CGRectMake(right,rowsY,side,available)' in m
+assert 'plan.rail=CGRectMake(left,rowsY,side,available)' in m
 assert 'NFBPlaceNewLandscapeWindow(view)' in w
 f=w.split('static void NFBPlaceNewLandscapeWindow',1)[1].split('void NFBObserveSplitPlacement',1)[0]
 assert 'landscapeInitiallyPlaced containsObject:window' in f

@@ -403,6 +403,8 @@ static double NFBNumber(NSString *key, double fallback) {
 // Width the restored record was last checked against; 0 until the first layout.
 @property(nonatomic) CGFloat restoredRailLastWidth;
 @property(nonatomic) BOOL splitLayout;
+@property(nonatomic) BOOL dualUserFolded;
+@property(nonatomic,strong) UIButton *dualFoldButton;
 - (void)touchColumn;
 @property(nonatomic, strong) UIVisualEffectView *railMaterial;
 @property(nonatomic, copy) NSString *watchedFloating;
@@ -961,6 +963,7 @@ static NSString *NFBFrontmostAppID(void) {
     CGFloat w=self.window.bounds.size.width;
     CGFloat y=isfinite(self.railStowCenterY)?self.railStowCenterY:CGRectGetMidY(self.window.bounds);
     self.railStowHandle.bounds=CGRectMake(0,0,48,48);
+    self.railStowHandle.imageView.frame=CGRectMake(7,7,34,34);
     // Show a quarter of the visible tile, excluding its transparent padding.
     CGRect tile=self.railStowHandle.imageView.frame;
     CGFloat tileLeft=CGRectGetMinX(tile), visibleWidth=CGRectGetWidth(tile)*0.25;
@@ -1008,6 +1011,7 @@ static NSString *NFBFrontmostAppID(void) {
             [self refresh];
             return;
         case NFBActionUnfoldColumn:
+            self.dualUserFolded=NO;
             self.desktopActionTouchTarget = nil;
             self.edgeExpanded = YES;
             [self scheduleAutoCollapse];
@@ -1023,6 +1027,12 @@ static NSString *NFBFrontmostAppID(void) {
         case NFBActionNone:
             break;
     }
+    [self refresh];
+}
+- (void)dualFoldTapped {
+    if (!self.enabled || [self isLocked] || NFBOpenMultiScreenEnabled()) return;
+    self.dualUserFolded=YES;
+    self.edgeExpanded=NO;
     [self refresh];
 }
 - (void)desktopActionTapped:(UITapGestureRecognizer *)gesture {
@@ -1927,7 +1937,8 @@ static NSString *NFBFrontmostAppID(void) {
     BOOL cornerPresentation=presentationKnown ?
         (fabs(CGRectGetMinX(presentationFrame)-CGRectGetMinX(presentationBounds))<=4 &&
          fabs(CGRectGetMaxY(presentationFrame)-CGRectGetMaxY(presentationBounds))<=4) : self.splitLayout;
-    BOOL split = floatingApp.length > 0 && cornerPresentation;
+    if (!floatingApp.length) self.dualUserFolded=NO;
+    BOOL split = floatingApp.length > 0 && cornerPresentation && !self.dualUserFolded;
     BOOL collapsed = !split && !self.edgeExpanded;
     // Frontmost fullscreen app. The resolved window state is built once per main
     // runloop turn and shared, so this is a lookup, not an extra tree scan. A
@@ -2212,7 +2223,8 @@ static NSString *NFBFrontmostAppID(void) {
     // A restored record only applies on the screen shape it was measured on; a
     // rotation or a different device drops it before the plan can reuse it.
     [self invalidateRestoredRailMetricForSize:bounds.size];
-    NFBRailPlan plan = NFBPlanRail(bounds.size.width, bounds.size.height, planSafe, top, 48.0,
+    if (!splitNow) self.splitRailDiameter=MIN(34,self.splitRailDiameter);
+    NFBRailPlan plan = NFBPlanRail(bounds.size.width, bounds.size.height, planSafe, top, (splitNow ? 48.0 : 34.0),
         NFBFloatingPosition, splitNow, splitA, splitUsable, self.verticalPosition, collapse,
         hideFavorites ? 0 : self.favoriteApps.count, (unsigned long)columnRows, (unsigned long)notifiedCount,
         (double)self.splitRailTop, (double)self.splitRailDiameter, (double)self.splitRailScreenWidth,
@@ -2227,7 +2239,7 @@ static NSString *NFBFrontmostAppID(void) {
             railReference = self.validRailSplitFrame;
         NFBDebugLog(@"rail-transient: rejected diameter=%.2f split=%@ retained=%@",
             plan.diameter, NSStringFromCGRect(splitA), NSStringFromCGRect(railReference));
-        plan = NFBPlanRail(bounds.size.width, bounds.size.height, planSafe, top, 48.0,
+        plan = NFBPlanRail(bounds.size.width, bounds.size.height, planSafe, top, (splitNow ? 48.0 : 34.0),
             NFBFloatingPosition, YES, railReference, YES, self.verticalPosition, collapse,
             hideFavorites ? 0 : self.favoriteApps.count, (unsigned long)columnRows, (unsigned long)notifiedCount,
             (double)self.splitRailTop, (double)self.splitRailDiameter, (double)self.splitRailScreenWidth,
@@ -2240,7 +2252,7 @@ static NSString *NFBFrontmostAppID(void) {
     // Keep the old fullscreen placement available if a device asks for it; the
     // default replays the measured split column (see NFBRailLayout.h).
     if (!splitNow && !NFBPreference(@"ColumnReuseSplitMeasure", YES))
-        plan = NFBPlanRail(bounds.size.width, bounds.size.height, planSafe, top, 48.0,
+        plan = NFBPlanRail(bounds.size.width, bounds.size.height, planSafe, top, (splitNow ? 48.0 : 34.0),
             NFBFloatingPosition, NO, CGRectZero, NO, self.verticalPosition, collapse,
             hideFavorites ? 0 : self.favoriteApps.count, (unsigned long)columnRows,
             (unsigned long)notifiedCount, (double)self.splitRailTop, (double)self.splitRailDiameter,
@@ -2262,7 +2274,7 @@ static NSString *NFBFrontmostAppID(void) {
         // the only anchor that exists before any content row, so a very short
         // split window still records a usable value.
         self.splitRailTop = plan.toggleTop;
-        self.splitRailDiameter = plan.diameter;
+        self.splitRailDiameter = MIN(34,plan.diameter);
         self.splitRailScreenWidth = bounds.size.width;
         self.splitRailMeasured = YES;
         railMeasuredNow = YES;
@@ -2273,6 +2285,7 @@ static NSString *NFBFrontmostAppID(void) {
     double dualDiameter=(splitNow && !keyboardUp && self.favoriteApps.count) ?
         NFBDualColumnDiameter(outsideRoom) : 0;
     BOOL dualColumns=dualDiameter>0;
+    BOOL dualApplied=NO;
     if (dualColumns) {
         double side=dualDiameter+14, step=dualDiameter+9;
         double right=NFBPlainRailFrameX(bounds.size.width,side,4);
@@ -2281,15 +2294,32 @@ static NSString *NFBFrontmostAppID(void) {
         double bottom=MIN(bounds.size.height-MAX(safe.bottom,12),CGRectGetMaxY(splitA)-splitA.size.height*0.05);
         double available=NFBRowsHeight(MAX(0,bottom-rowsY),side,step);
         if (available>=side && left>=CGRectGetMaxX(splitA)+4) {
+            dualApplied=YES;
             plan.diameter=dualDiameter;
-            plan.toggle=CGRectMake(right,plan.toggleTop,side,side);
+            plan.toggle=CGRectMake(left,plan.toggleTop,side,side);
             plan.rowsTop=rowsY;
-            plan.rail=CGRectMake(right,rowsY,side,available);
-            plan.favorites=CGRectMake(left,rowsY,side,available);
+            plan.rail=CGRectMake(left,rowsY,side,available);
+            plan.favorites=CGRectMake(right,rowsY,side,available);
             plan.favoritesVisible=YES;
             plan.favoriteHeight=available;
             plan.railViewportWidth=side;
         }
+    }
+    if (!self.dualFoldButton) {
+        UIButton *button=[UIButton buttonWithType:UIButtonTypeSystem];
+        [button setImage:[UIImage systemImageNamed:@"chevron.right"] forState:UIControlStateNormal];
+        button.backgroundColor=UIColor.secondarySystemBackgroundColor;
+        button.layer.cornerRadius=10;
+        button.accessibilityLabel=@"折叠到边缘栏";
+        [button addTarget:self action:@selector(dualFoldTapped) forControlEvents:UIControlEventTouchUpInside];
+        [root addSubview:button]; self.dualFoldButton=button;
+    }
+    self.dualFoldButton.hidden=!dualApplied;
+    if (dualApplied) {
+        CGFloat buttonSide=plan.diameter+14;
+        self.dualFoldButton.frame=CGRectMake(plan.favorites.origin.x,plan.toggleTop,buttonSide,buttonSide);
+        [self.dualFoldButton setPreferredSymbolConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:18 weight:UIImageSymbolWeightSemibold] forImageInState:UIControlStateNormal];
+        [root bringSubviewToFront:self.dualFoldButton];
     }
     CGFloat diameter = plan.diameter;
     CGFloat side = diameter + 14;
