@@ -1,0 +1,152 @@
+#import "NFBNativeMovieFit.h"
+#import "NFBCenteredFitPolicy.h"
+#import "NFBNativeFitOwnership.h"
+#import "NFBInterfaces.h"
+#import "NFBDebugLog.h"
+#import <objc/runtime.h>
+#ifndef NFB_NATIVE_FIT_TEST
+#import <substrate.h>
+#else
+extern void MSHookMessageEx(Class,SEL,IMP,IMP *);
+#endif
+@interface NFBNativeMovieLease : NSObject
+@property(nonatomic) NFBNativeFitOwnership ownership;
+@property(nonatomic,weak) UIView *parent;
+@property(nonatomic,weak) UIWindow *host;
+@property(nonatomic) NSInteger scene,container;
+@property(nonatomic) CGPoint originalCenter,appliedCenter;
+@property(nonatomic) CGAffineTransform originalTransform;
+@end
+@implementation NFBNativeMovieLease @end
+static NSMapTable<UIView *,NFBNativeMovieLease *> *NFBFitLeases;
+static NSHashTable<UIView *> *NFBFitManual;
+static BOOL NFBFitHooksReady;
+static double NFBFitScale(id v) {
+    return ((double(*)(id,SEL))objc_msgSend)(v,NSSelectorFromString(@"visualScale"));
+}
+static NSInteger NFBFitDirection(id v,NSString *name) {
+    return ((NSInteger(*)(id,SEL))objc_msgSend)(v,NSSelectorFromString(name));
+}
+static BOOL NFBFitSignature(id v,NSString *name,const char *ret,const char *arg) {
+    NSMethodSignature *s=NFBSignature(v,NSSelectorFromString(name));
+    return s && s.numberOfArguments==(arg?3:2) && !strcmp(s.methodReturnType,ret) &&
+        (!arg || !strcmp([s getArgumentTypeAtIndex:2],arg));
+}
+static BOOL NFBFitCompatible(id v) {
+    return NFBFitHooksReady &&
+        NFBFitSignature(v,@"visualScale",@encode(double),NULL) &&
+        NFBFitSignature(v,@"setVisualScale:",@encode(void),@encode(double)) &&
+        NFBFitSignature(v,@"refreshScaleLayoutForCurrentVisualScale",@encode(void),NULL) &&
+        NFBFitSignature(v,@"fixedVirtualSceneFrame",@encode(CGRect),NULL) &&
+        NFBFitSignature(v,@"sceneOrientation",@encode(NSInteger),NULL) &&
+        NFBFitSignature(v,@"containerOrientation",@encode(NSInteger),NULL) &&
+        NFBFitSignature(v,@"resolvedSceneOrientation",@encode(NSInteger),NULL);
+}
+static void NFBFitRefresh(id v,double scale) {
+    ((void(*)(id,SEL,double))objc_msgSend)(v,NSSelectorFromString(@"setVisualScale:"),scale);
+    ((void(*)(id,SEL))objc_msgSend)(v,NSSelectorFromString(@"refreshScaleLayoutForCurrentVisualScale"));
+}
+BOOL NFBNativeMovieFitCaptured(UIView *view) { return [NFBFitLeases objectForKey:view]!=nil; }
+void NFBEndNativeMovieFit(UIView *view) {
+    NFBNativeMovieLease *lease=[NFBFitLeases objectForKey:view];
+    if (!lease) return;
+    @try {
+        NFBNativeFitOwnership state=lease.ownership;
+        BOOL same=view.superview==lease.parent && view.window==lease.host &&
+            NFBFitDirection(view,@"sceneOrientation")==lease.scene &&
+            NFBFitDirection(view,@"containerOrientation")==lease.container;
+        BOOL manual=[NFBFitManual containsObject:view];
+        if (NFBNativeFitCanRestore(&state,NFBFitScale(view),same,manual)) {
+            BOOL ownCenter=CGPointEqualToPoint(view.center,lease.appliedCenter);
+            NFBFitRefresh(view,state.original);
+            if (ownCenter) view.center=lease.originalCenter;
+            view.transform=lease.originalTransform;
+        }
+    } @catch (__unused NSException *error) {}
+    [NFBFitLeases removeObjectForKey:view];
+    // Manual marker remains through this window's lifetime: never re-capture
+    // a user's size just because direction/parent changes within the same pane.
+}
+BOOL NFBApplyNativeMovieFit(UIView *view,CGRect lower,CGRect area) {
+    if (!NSThread.isMainThread || !view.superview || !view.window || !NFBFitCompatible(view)) return NO;
+    @try {
+        NFBNativeMovieLease *lease=[NFBFitLeases objectForKey:view];
+        if ([NFBFitManual containsObject:view]) return YES;
+        NSInteger scene=NFBFitDirection(view,@"sceneOrientation"),container=NFBFitDirection(view,@"containerOrientation");
+        if (lease && (lease.parent!=view.superview || lease.host!=view.window || lease.scene!=scene || lease.container!=container)) {
+            NFBEndNativeMovieFit(view);return YES;
+        }
+        UIWindow *host=view.window;
+        CGFloat top=host.safeAreaInsets.top;
+        for (UIWindow *w in host.windowScene.windows) if (!w.hidden) top=MAX(top,w.safeAreaInsets.top);
+        if (top<=0 || !isfinite(top)) return lease!=nil;
+        CGPoint safe=[view.superview convertPoint:CGPointMake(0,top) fromView:host];
+        CGRect unit=((CGRect(*)(id,SEL))objc_msgSend)(view,NSSelectorFromString(@"fixedVirtualSceneFrame"));
+        NSInteger resolved=NFBFitDirection(view,@"resolvedSceneOrientation");
+        double uw=unit.size.width,uh=unit.size.height;
+        if (resolved==3 || resolved==4) { double temp=uw;uw=uh;uh=temp; }
+        NFBCenteredNativeTarget target=NFBCenteredNativeFit(area.origin.x,safe.y,area.size.width,lower.origin.y,4,uw,uh);
+        if (!target.valid) return lease!=nil;
+        if (!NFBFitLeases) NFBFitLeases=[NSMapTable weakToStrongObjectsMapTable];
+        if (!lease) {
+            lease=[NFBNativeMovieLease new];lease.parent=view.superview;lease.host=host;
+            lease.scene=scene;lease.container=container;
+            lease.originalCenter=view.center;lease.originalTransform=view.transform;
+            [NFBFitLeases setObject:lease forKey:view];
+        }
+        NFBNativeFitOwnership state=lease.ownership;
+        if (!NFBNativeFitCanApply(&state,NFBFitScale(view),NO)) {
+            lease.ownership=state;[NFBFitManual addObject:view];return YES;
+        }
+        BOOL changed=!NFBNativeFitSameScale(NFBFitScale(view),target.scale);
+        if (changed || !state.owns || !CGAffineTransformIsIdentity(view.transform)) NFBFitRefresh(view,target.scale);
+        NFBNativeFitCommit(&state,NFBFitScale(view));lease.ownership=state;
+        CGRect actual=[view convertRect:view.bounds toView:view.superview];
+        double room=lower.origin.y-4-safe.y;
+        // Native minimum scale may exceed available area: external correction
+        // can only SHRINK, never enlarge. The native content mapping stays owned.
+        double shrink=fmin(1,fmin(area.size.width/MAX(1,actual.size.width),room/MAX(1,actual.size.height)));
+        if (shrink<=0 || !isfinite(shrink)) return YES;
+        if (shrink<0.999) view.transform=CGAffineTransformScale(view.transform,shrink,shrink);
+        view.center=CGPointMake(target.x,target.y);lease.appliedCenter=view.center;
+        NFBDebugLog(@"native-movie-fit: target=%p scale=%.5f actual=%@ center=%@ shrink=%.5f",view,NFBFitScale(view),NSStringFromCGRect(view.bounds),NSStringFromCGPoint(view.center),shrink);
+        return YES;
+    } @catch (NSException *error) { NFBErrorLog(@"native-movie-fit: %@",error.name);return NFBNativeMovieFitCaptured(view); }
+}
+static void (*NFBOriginalManualPan[4])(id,SEL,id);
+static void NFBFitManualAction(id self,SEL cmd,id gesture,NSUInteger index) {
+    if (NSThread.isMainThread && [gesture isKindOfClass:UIGestureRecognizer.class]) {
+        UIGestureRecognizerState state=[(UIGestureRecognizer *)gesture state];
+        if (state==UIGestureRecognizerStateBegan || state==UIGestureRecognizerStateChanged) {
+            if (!NFBFitManual) NFBFitManual=[NSHashTable weakObjectsHashTable];
+            [NFBFitManual addObject:self];
+            NFBNativeMovieLease *lease=[NFBFitLeases objectForKey:self];
+            if (lease) { NFBNativeFitOwnership own=lease.ownership;own.owns=NO;own.relinquished=YES;lease.ownership=own; }
+        }
+    }
+    NFBOriginalManualPan[index](self,cmd,gesture);
+}
+static void NFBFitPan0(id s,SEL c,id g) { NFBFitManualAction(s,c,g,0); }
+static void NFBFitPan1(id s,SEL c,id g) { NFBFitManualAction(s,c,g,1); }
+static void NFBFitPan2(id s,SEL c,id g) { NFBFitManualAction(s,c,g,2); }
+static void NFBFitPan3(id s,SEL c,id g) { NFBFitManualAction(s,c,g,3); }
+void NFBInstallNativeMovieFit(void) {
+    if (NFBFitHooksReady || !NSThread.isMainThread) return;
+    Class cls=NSClassFromString(@"FloatingAppWindow");
+    const char *names[]={"handlePan:","handleResizeRef:","tojb_scheduler_handleDragPan:","tojb_scheduler_handleResizeButtonPan:"};
+    IMP replacements[]={(IMP)NFBFitPan0,(IMP)NFBFitPan1,(IMP)NFBFitPan2,(IMP)NFBFitPan3};
+    Method methods[4];
+    for (NSUInteger i=0;i<4;i++) {
+        methods[i]=class_getInstanceMethod(cls,sel_registerName(names[i]));
+        if (!methods[i]) return;
+        NSMethodSignature *sig=[NSMethodSignature signatureWithObjCTypes:method_getTypeEncoding(methods[i])];
+        if (sig.numberOfArguments!=3 || strcmp(sig.methodReturnType,@encode(void)) || strcmp([sig getArgumentTypeAtIndex:2],@encode(id))) return;
+    }
+    NFBFitManual=[NSHashTable weakObjectsHashTable];
+    for (NSUInteger i=0;i<4;i++) {
+        SEL sel=sel_registerName(names[i]);
+        class_addMethod(cls,sel,method_getImplementation(methods[i]),method_getTypeEncoding(methods[i]));
+        MSHookMessageEx(cls,sel,replacements[i],(IMP *)&NFBOriginalManualPan[i]);
+    }
+    NFBFitHooksReady=YES;
+}

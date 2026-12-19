@@ -1,4 +1,5 @@
 #import "NFBWindowControls.h"
+#import "NFBNativeMovieFit.h"
 #import "NFBSplitCoordinator.h"
 #import "NFBSplitLayout.h"
 #import "NFBMovieGeometryPolicy.h"
@@ -677,6 +678,10 @@ NFBOpenWindowObservation *NFBCaptureOpenWindows(void) {
 static void movieRestore(UIView *view) {
     NFBMovieRecord *record = [movieRecords objectForKey:view];
     if (!record) return;
+    if (NFBNativeMovieFitCaptured(view)) {
+        NFBEndNativeMovieFit(view);
+        [movieRecords removeObjectForKey:view];return;
+    }
     // Portrait-only records were never moved: do not overwrite Open's latest
     // portrait geometry with a stale value on movie exit.
     // Restore only a geometry we still own. A rotation/reparent or Open's
@@ -799,6 +804,7 @@ BOOL NFBApplyMovieObservation(BOOL enabled, NFBOpenWindowObservation *observatio
             record.containerOrientation != orientationOf(view, @"containerOrientation"))) {
             // The new orientation/host is already Open-owned. Do not replay old
             // landscape geometry into it. Capture a fresh baseline below.
+            NFBEndNativeMovieFit(view);
             [movieRecords removeObjectForKey:view]; record = nil;
         }
         if (!record) {
@@ -884,6 +890,7 @@ BOOL NFBApplyMovieObservation(BOOL enabled, NFBOpenWindowObservation *observatio
                 lower.origin.y,lower.size.width,lower.size.height,CGRectGetMaxY(lower),
                 view.bounds.size.width,view.bounds.size.height,layoutBasis,movieGap);
             if (!layoutTarget.valid) continue;
+            if (!NFBApplyNativeMovieFit(view,lower,area)) {
             CGFloat ratio=layoutTarget.scale;
             CGAffineTransform destination = CGAffineTransformScale(basis, ratio, ratio);
             CGPoint target = CGPointMake(layoutTarget.x, layoutTarget.y);
@@ -918,6 +925,7 @@ BOOL NFBApplyMovieObservation(BOOL enabled, NFBOpenWindowObservation *observatio
                 record.appliedTransform = destination;
                 record.appliedCenter = target;
             }
+            } // conservative71 fallback only if native transaction unavailable
         }
         UIView *black = [movieBackdrops objectForKey:parent];
         if (!black) {

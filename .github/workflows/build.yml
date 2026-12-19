@@ -15,7 +15,7 @@ name: Build DEB (rootless + roothide)
 on:
   workflow_dispatch:
   push:
-    branches: [fix/movie-no-upscale]
+    branches: [feat/movie-native-centered-fit]
     paths-ignore: ['**.md']
 
 permissions:
@@ -80,6 +80,8 @@ jobs:
           python3 scripts/test_package_parser.py
       - name: Test home swipe ownership and native target safety
         run: |
+          python3 scripts/test_centered_native_fit.py
+          python3 scripts/test_native_fit_ownership.py
           python3 scripts/test_movie_no_upscale.py
           python3 scripts/test_full_stability.py
           python3 scripts/test_movie_valid_lower.py

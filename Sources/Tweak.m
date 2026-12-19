@@ -1,4 +1,5 @@
 #import "NFBManager.h"
+#import "NFBNativeMovieFit.h"
 #import "NFBHomeSwipeClose.h"
 #import "NFBDebugLog.h"
 #import "NFBVersion.h"
@@ -118,6 +119,7 @@ static void NFBPreferencesChanged(CFNotificationCenterRef center, void *observer
 static void NFBInstall(void) {
     static BOOL installed = NO;
     NFBInstallHomeSwipeClose();
+    NFBInstallNativeMovieFit();
     if (installed) return;
     Class dispatcher = NSClassFromString(@"NCNotificationDispatcher");
     if (!dispatcher) return;

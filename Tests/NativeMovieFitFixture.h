@@ -1,0 +1,52 @@
+#import "NFBNativeMovieFit.h"
+@interface FloatingAppWindow : UIView
+@property(nonatomic) double visualScale;
+- (CGRect)fixedVirtualSceneFrame;
+- (NSInteger)sceneOrientation;
+- (NSInteger)containerOrientation;
+- (NSInteger)resolvedSceneOrientation;
+- (void)refreshScaleLayoutForCurrentVisualScale;
+- (void)handlePan:(id)g;
+- (void)handleResizeRef:(id)g;
+- (void)tojb_scheduler_handleDragPan:(id)g;
+- (void)tojb_scheduler_handleResizeButtonPan:(id)g;
+@end
+@implementation FloatingAppWindow
+- (CGRect)fixedVirtualSceneFrame { return CGRectMake(0,0,390,693); }
+- (NSInteger)sceneOrientation { return 3; }
+- (NSInteger)containerOrientation { return 1; }
+- (NSInteger)resolvedSceneOrientation { return 3; }
+- (void)refreshScaleLayoutForCurrentVisualScale {
+ self.transform=CGAffineTransformIdentity;
+ self.bounds=CGRectMake(0,0,693*self.visualScale,390*self.visualScale);
+}
+- (void)handlePan:(id)g { (void)g; }
+- (void)handleResizeRef:(id)g { (void)g; }
+- (void)tojb_scheduler_handleDragPan:(id)g { (void)g; }
+- (void)tojb_scheduler_handleResizeButtonPan:(id)g { (void)g; }
+@end
+@interface NFBNativeFitTestHost : UIWindow @end
+@implementation NFBNativeFitTestHost
+- (UIEdgeInsets)safeAreaInsets { return UIEdgeInsetsMake(47,0,34,0); }
+@end
+static void NFBRunNativeFitTests(void) {
+ NFBInstallNativeMovieFit();
+ NFBNativeFitTestHost *host=[[NFBNativeFitTestHost alloc] initWithFrame:CGRectMake(0,0,390,844)];
+ host.rootViewController=[UIViewController new];host.hidden=NO;
+ FloatingAppWindow *video=[[FloatingAppWindow alloc] initWithFrame:CGRectMake(0,0,320,180)];
+ video.visualScale=.462;[host.rootViewController.view addSubview:video];
+ CGRect lower=CGRectMake(0,300,335,544),area=CGRectMake(0,0,390,844);
+ for (int i=0;i<100;i++) {
+  if (!NFBApplyNativeMovieFit(video,lower,area)) [NSException raise:@"Fit" format:@"native transaction refused"];
+  if (fabs(video.center.y-(47+(300-4-47)/2))>.01 || video.frame.size.width>390.01)
+   [NSException raise:@"Fit" format:@"centering/size mismatch"];
+ }
+ NFBEndNativeMovieFit(video);
+ if (fabs(video.visualScale-.462)>.001) [NSException raise:@"Fit" format:@"original scale not restored"];
+ NFBApplyNativeMovieFit(video,lower,area);
+ NFBHomeSwipeTestPan *pan=[NFBHomeSwipeTestPan new];pan.fixtureState=UIGestureRecognizerStateBegan;
+ [video handlePan:pan];video.visualScale=.61;
+ NFBApplyNativeMovieFit(video,lower,area);NFBEndNativeMovieFit(video);
+ if (fabs(video.visualScale-.61)>.001) [NSException raise:@"Fit" format:@"manual scale overwritten"];
+ host.hidden=YES;
+}
