@@ -21,6 +21,11 @@ extern void MSHookMessageEx(Class,SEL,IMP,IMP *);
 static NSMapTable<UIView *,NFBNativeMovieLease *> *NFBFitLeases;
 static NSHashTable<UIView *> *NFBFitManual;
 static BOOL NFBFitHooksReady;
+static double NFBMovieSizeFactor=1;
+void NFBConfigureMovieSize(double percent) {
+    if (!NSThread.isMainThread) return;
+    NFBMovieSizeFactor=isfinite(percent) ? fmax(.5,fmin(1,percent/100.0)) : 1;
+}
 static double NFBFitScale(id v) {
     return ((double(*)(id,SEL))objc_msgSend)(v,NSSelectorFromString(@"visualScale"));
 }
@@ -68,7 +73,13 @@ void NFBEndNativeMovieFit(UIView *view) {
     // a user's size just because direction/parent changes within the same pane.
 }
 BOOL NFBApplyNativeMovieFit(UIView *view,CGRect lower,CGRect area) {
-    if (!NSThread.isMainThread || !view.superview || !view.window || !NFBFitCompatible(view)) return NO;
+    NFBInstallNativeMovieFit(); // Open may load after our constructor.
+    if (!NSThread.isMainThread || !view.superview || !view.window || !NFBFitCompatible(view)) {
+        static CFTimeInterval logged;
+        CFTimeInterval now=NSProcessInfo.processInfo.systemUptime;
+        if (now-logged>3) { logged=now; NFBDebugLog(@"native-fit-unavailable: hooks=%d parent=%p host=%p compatible=%d",NFBFitHooksReady,view.superview,view.window,NFBFitCompatible(view)); }
+        return NO;
+    }
     @try {
         NFBNativeMovieLease *lease=[NFBFitLeases objectForKey:view];
         if ([NFBFitManual containsObject:view]) return YES;
@@ -93,6 +104,8 @@ BOOL NFBApplyNativeMovieFit(UIView *view,CGRect lower,CGRect area) {
         if (resolved==3 || resolved==4) { double temp=uw;uw=uh;uh=temp; }
         NFBCenteredNativeTarget target=NFBCenteredNativeFit(area.origin.x,safe.y,area.size.width,lower.origin.y,4,uw,uh);
         if (!target.valid) return lease!=nil;
+        target.scale*=NFBMovieSizeFactor;
+        target.width*=NFBMovieSizeFactor;target.height*=NFBMovieSizeFactor;
         if (!NFBFitLeases) NFBFitLeases=[NSMapTable weakToStrongObjectsMapTable];
         if (!lease) {
             lease=[NFBNativeMovieLease new];lease.parent=view.superview;lease.host=host;
@@ -104,6 +117,8 @@ BOOL NFBApplyNativeMovieFit(UIView *view,CGRect lower,CGRect area) {
         if (!NFBNativeFitCanApply(&state,NFBFitScale(view),NO)) {
             lease.ownership=state;[NFBFitManual addObject:view];return YES;
         }
+        // Compare requested scale to the last native result too: a native clamp
+        // need not restart full layout on every identical observation.
         BOOL changed=!NFBNativeFitSameScale(NFBFitScale(view),target.scale);
         if (changed || !state.owns || !CGAffineTransformIsIdentity(view.transform)) NFBFitRefresh(view,target.scale);
         NFBNativeFitCommit(&state,NFBFitScale(view));lease.ownership=state;
@@ -115,7 +130,8 @@ BOOL NFBApplyNativeMovieFit(UIView *view,CGRect lower,CGRect area) {
         if (shrink<=0 || !isfinite(shrink)) return YES;
         if (shrink<0.999) view.transform=CGAffineTransformScale(view.transform,shrink,shrink);
         view.center=CGPointMake(target.x,target.y);lease.appliedCenter=view.center;
-        NFBDebugLog(@"native-movie-fit: target=%p scale=%.5f actual=%@ center=%@ shrink=%.5f",view,NFBFitScale(view),NSStringFromCGRect(view.bounds),NSStringFromCGPoint(view.center),shrink);
+        if (changed || !state.owns)
+            NFBDebugLog(@"native-movie-fit: target=%p percent=%.0f requested=%.5f applied=%.5f unit=%.1fx%.1f safeTop=%.1f lowerTop=%.1f area=%@ bounds=%@ center=%@ shrink=%.5f",view,NFBMovieSizeFactor*100,target.scale,NFBFitScale(view),uw,uh,safe.y,lower.origin.y,NSStringFromCGRect(area),NSStringFromCGRect(view.bounds),NSStringFromCGPoint(view.center),shrink);
         return YES;
     } @catch (NSException *error) { NFBErrorLog(@"native-movie-fit: %@",error.name);return NFBNativeMovieFitCaptured(view); }
 }

@@ -78,6 +78,16 @@
 			<key>footerText</key>
 			<string>横屏展开窗口出现时自动使用横屏布局，房子显示红色；仅识别窗口方向，不识别视频内容。Open 小窗大小与位置仍由 Open 管理。切换关闭功能仅关闭上一个展开的竖屏窗口，不终止后台；横屏、小窗和状态不明的窗口保留。</string>
 		</dict>
+        <dict>
+            <key>cell</key><string>PSSliderCell</string>
+            <key>label</key><string>上方横屏大小（%）</string>
+            <key>key</key><string>MovieSizePercent</string>
+            <key>defaults</key><string>local.notifybubbles</string>
+            <key>default</key><real>100</real>
+            <key>min</key><real>50</real>
+            <key>max</key><real>100</real>
+            <key>showValue</key><true/>
+        </dict>
 		<dict>
 			<key>cell</key>
 			<string>PSButtonCell</string>

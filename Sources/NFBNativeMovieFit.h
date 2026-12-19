@@ -5,3 +5,4 @@ BOOL NFBApplyNativeMovieFit(UIView *view, CGRect lower, CGRect area);
 BOOL NFBNativeMovieFitCaptured(UIView *view);
 void NFBEndNativeMovieFit(UIView *view);
 void NFBInstallNativeMovieFit(void);
+void NFBConfigureMovieSize(double percent);

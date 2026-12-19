@@ -11,6 +11,7 @@
 #import "NFBActionGesturePolicy.h"
 #import "NFBIcon.h"
 #import "NFBManager.h"
+#import "NFBNativeMovieFit.h"
 #import "NFBHomeSwipeClose.h"
 #import "NFBPrivate.h"
 #import "NFBStore.h"
@@ -567,6 +568,7 @@ static const CFTimeInterval kTickReconcileInterval = 2.0;
     self.enabled = nextEnabled;
     NFBConfigureHomeSwipeClose(self.enabled);
     NFBConfigureDebugLogging(NFBPreference(@"DebugLogging", NO));
+    NFBConfigureMovieSize(NFBNumber(@"MovieSizePercent",100));
     self.closePreviousSplit = NFBPreference(@"ClosePreviousSplit", YES);
     self.hideInScreenshots = NFBPreference(@"HideInScreenshots", NO);
     self.favoriteScrollRows = NFBNumber(@"FavoriteScrollRows", 0);
