@@ -5,6 +5,34 @@
 static atomic_bool verbose;
 void NFBConfigureDebugLogging(BOOL enabled) { atomic_store(&verbose, enabled); }
 BOOL NFBDebugLoggingEnabled(void) { return atomic_load(&verbose); }
+#include <fcntl.h>
+#include <sys/stat.h>
+static NSString *NFBLogDirectory;
+void NFBConfigureDebugLogDirectory(NSString *directory) {
+    NSString *trimmed=[directory isKindOfClass:NSString.class] ?
+        [directory stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet] : nil;
+    NSString *path=trimmed.stringByStandardizingPath;
+    @synchronized (NSString.class) { NFBLogDirectory=path.isAbsolutePath && ![path isEqualToString:@"/"] ? [path copy] : nil; }
+}
+static BOOL NFBAppendLog(NSString *path, NSString *line) {
+    const char *name=path.fileSystemRepresentation;
+    for (int attempt=0;attempt<2;++attempt) {
+        int fd=open(name,O_WRONLY|O_CREAT|O_APPEND|O_NOFOLLOW|O_NONBLOCK|O_CLOEXEC,0600);
+        if (fd<0) return NO;
+        struct stat info;
+        if (fstat(fd,&info)!=0 || !S_ISREG(info.st_mode) || info.st_nlink!=1) { close(fd);return NO; }
+        if (info.st_size>=1024*1024) {
+            close(fd);
+            if (attempt || rename(name,[path stringByAppendingString:@".previous"].fileSystemRepresentation)!=0) return NO;
+            continue;
+        }
+        FILE *file=fdopen(fd,"a");
+        if (!file) { close(fd);return NO; }
+        BOOL wrote=fputs(line.UTF8String,file)>=0;
+        return fclose(file)==0 && wrote;
+    }
+    return NO;
+}
 static void NFBQueueLog(NSString *level, NSString *format, va_list arguments) {
     if ([level isEqualToString:@"debug"] && !NFBDebugLoggingEnabled()) return;
     static dispatch_queue_t queue;
@@ -20,38 +48,15 @@ static void NFBQueueLog(NSString *level, NSString *format, va_list arguments) {
     dispatch_async(queue, ^{
         @autoreleasepool {
             NSLog(@"[NFB %@] %@", level, message);
-            static NSString *path;
-            static BOOL selected;
             static NSDateFormatter *formatter;
-            if (!selected) {
-                selected = YES;
-                // Even after the rootless/roothide split /var/tmp stays one of the
-                // few shared, world-writable paths (/var/jb and the RootHide
-                // bootstrap root may be private to SpringBoard), so keep the
-                // global file and fall back to the process container last.
-                for (NSString *candidate in @[@"/var/tmp/nfb-debug.log",
-                        @"/var/mobile/Library/Logs/nfb-debug.log",
+            if (!formatter) { formatter=[NSDateFormatter new]; formatter.dateFormat=@"MM-dd HH:mm:ss.SSS"; }
+            NSString *line=[NSString stringWithFormat:@"%@ pid=%d %@\n",[formatter stringFromDate:NSDate.date],getpid(),message];
+            NSString *directory;
+            @synchronized (NSString.class) { directory=NFBLogDirectory; }
+            if (!(directory && NFBAppendLog([directory stringByAppendingPathComponent:@"nfb-debug.log"],line))) {
+                for (NSString *candidate in @[@"/var/tmp/nfb-debug.log", @"/var/mobile/Library/Logs/nfb-debug.log",
                         [NSTemporaryDirectory() stringByAppendingPathComponent:@"nfb-debug.log"]]) {
-                    FILE *probe = fopen(candidate.fileSystemRepresentation, "a");
-                    if (probe) { fclose(probe); path = candidate; break; }
-                }
-            }
-            if (!formatter) { formatter = [NSDateFormatter new]; formatter.dateFormat = @"MM-dd HH:mm:ss.SSS"; }
-            if (path) {
-                FILE *file = fopen(path.fileSystemRepresentation, "a");
-                if (file) {
-                    if (fseek(file, 0, SEEK_END) == 0 && ftell(file) >= 1024 * 1024) {
-                        fclose(file);
-                        NSString *previous = [path stringByAppendingString:@".previous"];
-                        if (rename(path.fileSystemRepresentation, previous.fileSystemRepresentation) == 0)
-                            file = fopen(path.fileSystemRepresentation, "a");
-                        else file = NULL; // Don't let a failed rotation grow an unbounded file.
-                    }
-                    if (file) {
-                        NSString *line = [NSString stringWithFormat:@"%@ pid=%d %@\n",
-                            [formatter stringFromDate:NSDate.date], getpid(), message];
-                        fputs(line.UTF8String, file); fclose(file);
-                    }
+                    if (NFBAppendLog(candidate,line)) break;
                 }
             }
         }

@@ -55,7 +55,7 @@ prefs=plistlib.loads((root/"Preferences/Resources/Root.plist").read_bytes())
 assert {item["key"] for item in prefs["items"] if "key" in item}=={
     "Enabled","ShowOnHome","ShowInApps",
     "ClosePreviousSplit","HideInScreenshots",
-    "DebugLogging","HotspotAutoClose","HotspotIdleMinutes",
+    "DebugLogging","DebugLogDirectory","HotspotAutoClose","HotspotIdleMinutes",
     "SplitPlacementWindow","KeyboardRecheckDelay","MovieSizePercent"}
 print("PASS: package identity, versions, preference keys and SpringBoard-only injection")
 print("PASS: scheme-aware control fragments: "+", ".join("control."+s+" -> "+a for s,a in SCHEMES.items())+" (default "+DEFAULT_SCHEME+")")

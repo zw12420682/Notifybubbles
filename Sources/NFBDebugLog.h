@@ -8,6 +8,7 @@
 
 void NFBConfigureDebugLogging(BOOL enabled);
 BOOL NFBDebugLoggingEnabled(void);
+void NFBConfigureDebugLogDirectory(NSString *directory);
 void NFBWriteDebugLog(NSString *format, ...) NS_FORMAT_FUNCTION(1, 2);
 void NFBInfoLog(NSString *format, ...) NS_FORMAT_FUNCTION(1, 2);
 // Gate before evaluating expensive arguments in frequent callers.

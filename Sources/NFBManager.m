@@ -577,6 +577,7 @@ static BOOL edgeRailHugging(BOOL halfHidden, BOOL expanded) {
     if (self.enabled && !nextEnabled) [self cancelLockedCleanup];
     self.enabled = nextEnabled;
     NFBConfigureHomeSwipeClose(self.enabled);
+    NFBConfigureDebugLogDirectory(CFBridgingRelease(CFPreferencesCopyAppValue(CFSTR("DebugLogDirectory"), CFSTR("local.notifybubbles"))));
     NFBConfigureDebugLogging(NFBPreference(@"DebugLogging", NO));
     NFBConfigureMovieSize(NFBNumber(@"MovieSizePercent",100));
     self.closePreviousSplit = NFBPreference(@"ClosePreviousSplit", YES);

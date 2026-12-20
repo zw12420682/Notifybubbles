@@ -6,9 +6,10 @@ base={'items': [{'cell': 'PSSwitchCell', 'label': '启用悬浮气泡', 'key': '
 def controls(p):return {x.get('key') or x.get('action'):x for x in p['items'] if x.get('cell')!='PSGroupCell'}
 expected=controls(base)
 expected['MovieSizePercent']={'cell':'PSSliderCell','label':'上方横屏大小（%）','key':'MovieSizePercent','defaults':'local.notifybubbles','default':100.0,'min':50.0,'max':150.0,'showValue':True}
+expected['DebugLogDirectory']={'cell':'PSEditTextCell','label':'日志目录（绝对路径）','key':'DebugLogDirectory','defaults':'local.notifybubbles','default':''}
 assert controls(p)==expected,'Only movie size slider added'
 a=[x for x in p['items'] if x.get('cell')!='PSGroupCell']
-assert len(a)==14 and len(controls(p))==14
+assert len(a)==15 and len(controls(p))==15
 assert next(x for x in a if x.get('key'))['key']=='Enabled'
 for old in ['最近 3 个后台','双击分屏房子','启用电影模式','不使用双击']:
  assert old not in str(p)

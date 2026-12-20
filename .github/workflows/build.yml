@@ -15,7 +15,7 @@ name: Build DEB (rootless + roothide)
 on:
   workflow_dispatch:
   push:
-    branches: [fix/movie-keyboard-80]
+    branches: [fix/shared-logs-81]
     paths-ignore: ['**.md']
 
 permissions:

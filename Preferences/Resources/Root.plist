@@ -236,6 +236,13 @@ App 图标：单击打开，长按移除图标并关闭对应 App；常用栏长
 			<key>defaults</key>
 			<string>local.notifybubbles</string>
 		</dict>
+        <dict>
+            <key>cell</key><string>PSEditTextCell</string>
+            <key>label</key><string>日志目录（绝对路径）</string>
+            <key>key</key><string>DebugLogDirectory</string>
+            <key>defaults</key><string>local.notifybubbles</string>
+            <key>default</key><string></string>
+        </dict>
 		<dict>
 			<key>cell</key>
 			<string>PSButtonCell</string>
