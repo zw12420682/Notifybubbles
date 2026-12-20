@@ -5,4 +5,6 @@ BOOL NFBApplyNativeMovieFit(UIView *view, CGRect lower, CGRect area);
 BOOL NFBNativeMovieFitCaptured(UIView *view);
 void NFBEndNativeMovieFit(UIView *view);
 void NFBInstallNativeMovieFit(void);
+BOOL NFBPlacementTrackingReady(void);
+BOOL NFBHasManualWindowInput(UIView *view);
 void NFBConfigureMovieSize(double percent);

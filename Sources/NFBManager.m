@@ -312,7 +312,7 @@ static double NFBNumber(NSString *key, double fallback) {
 // no record change here and the comparison would answer "nothing changed"
 // forever. To keep the original behaviour, where the tick submitted a full
 // layout every 0.5s and nothing inside the layout could be stale, the tick now
-// forces one full layout at least every kTickReconcileInterval seconds (see
+// forces one full layout at least every NFBTickReconcileInterval seconds (see
 // -tickBody). This is a real backstop, not a claim that the field comparison
 // covers it: only the tick is unbounded, while the burst layout, gestures, the
 // probes and the 20 Hz watcher stay deduped exactly as the perf change made them.
@@ -463,7 +463,7 @@ static BOOL edgeRailHugging(BOOL halfHidden, BOOL expanded) {
 // Longest a reordering dedupe may postpone a full layout. Short enough that an
 // external badge clear is still gone within one user-visible beat, long enough
 // that the tick stays a 2 Hz state check instead of a 20 Hz layout.
-static const CFTimeInterval kTickReconcileInterval = 2.0;
+
 + (instancetype)shared {
     static NFBManager *manager;
     static dispatch_once_t once;
@@ -1450,11 +1450,11 @@ static NSString *NFBFrontmostAppID(void) {
     self.probeRoundToken = [NSObject new];
     // Bounded reconciliation: what the comparison below cannot see (a badge that
     // changed outside our records, a system-side withdraw) gets a full layout at
-    // least every kTickReconcileInterval. `lastLayoutAt` is written only by a pass
+    // least every NFBTickReconcileInterval. `lastLayoutAt` is written only by a pass
     // that really laid the column out, so a skipped or early-returned pass cannot
     // postpone the backstop forever.
     CFTimeInterval tickNow = CACurrentMediaTime();
-    BOOL reconcileDue = tickNow - self.lastLayoutAt >= kTickReconcileInterval;
+    BOOL reconcileDue = NFBTickReconcileDue(tickNow - self.lastLayoutAt);
     // A pass that did not really lay the column out (disabled, lock screen,
     // keyboard) is retried on the next tick: otherwise a coalesced tick could
     // leave lastLayoutAt fresh over a layout that never happened.
@@ -1462,7 +1462,7 @@ static NSString *NFBFrontmostAppID(void) {
     // Any pass that has actually completed (gesture, burst, watcher, probe) also
     // counts, so the backstop is "no full layout for 2s" rather than "no tick-
     // requested layout for 2s": a busy column that lays out every turn needs none.
-    if (self.lastRefreshComplete && tickNow - self.lastLayoutAt < kTickReconcileInterval)
+    if (self.lastRefreshComplete && !reconcileDue)
         reconcile = NO;
     // Auto-fold applies to the expanded fullscreen column only; a split column is
     // driven by the floating window and must never time out.

@@ -5,7 +5,7 @@ assert 'desktopCutout.bounds toView:black' in s
 assert '[touchHosts containsObject:parent.window]' in s
 assert 'else black.layer.mask = nil' in s
 assert s.index('black.layer.mask = mask') < s.index('NFBUpdateMovieDesktopTouchHosts(touchHosts)')
-assert 'CGFloat room = MAX(1,' in s
+assert 'CGRectGetMinY(lower)-CGRectGetMinY(area)-movieGap<=0' in s
 policy=(Path(__file__).resolve().parents[1]/'Sources/NFBMovieGeometryPolicy.h').read_text()
 assert 'if (!NFBMovieValidLower(lower, area))' in s
 assert 'y-ay>=32' in policy and 'w>=120 && h>=180' in policy

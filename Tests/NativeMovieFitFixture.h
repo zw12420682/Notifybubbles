@@ -23,7 +23,7 @@ BOOL NFBKeyboardVisible(void) { return fixtureFitKeyboard; }
 - (void)setCenter:(CGPoint)c { self.centerWrites++; [super setCenter:c]; }
 - (void)refreshScaleLayoutForCurrentVisualScale {
  self.refreshCount++;
- if (self.simulateClamp) self.visualScale=MIN(.56277,self.visualScale);
+ if (self.simulateClamp) self.visualScale=MAX(.35,MIN(.56277,self.visualScale));
  self.transform=CGAffineTransformIdentity;
  self.bounds=CGRectMake(0,0,693*self.visualScale,390*self.visualScale);
 }
@@ -111,8 +111,19 @@ static void NFBRunNativeFitTests(void) {
  NFBCheck(video.refreshCount==calls && video.centerWrites==writes+1 && fabs(CGRectGetMaxY(video.frame)-baselineBottom)<.01,@"center-only correction");
  video.bounds=CGRectMake(0,0,250,140);NFBApplyNativeMovieFit(video,lower,area);
  NFBCheck(video.refreshCount==calls+1,@"native bounds rewrite ignored");
+ CGFloat preKeyboardWidth=video.frame.size.width;
  fixtureFitKeyboard=YES;NFBApplyNativeMovieFit(video,lower,area);
  NFBCheck(video.refreshCount==calls+2,@"keyboard transition ignored");
- fixtureFitKeyboard=NO;NFBEndNativeMovieFit(video);
+ NFBCheck(video.frame.size.width<preKeyboardWidth && CGRectGetMinY(video.frame)>=parentTop-.01,@"keyboard did not shrink stale lower");
+ CGRect typing=CGRectMake(0,151,390,693);
+ NFBApplyNativeMovieFit(video,typing,area);
+ NFBCheck(CGRectGetMaxY(video.frame)<=147.01 && CGRectGetMinY(video.frame)>=parentTop-.01,@"keyboard minimum clamp escaped fit");
+ calls=video.refreshCount;
+ for(int i=0;i<100;i++) NFBApplyNativeMovieFit(video,typing,area);
+ NFBCheck(video.refreshCount==calls,@"keyboard clamp repeated refresh");
+ fixtureFitKeyboard=NO;NFBApplyNativeMovieFit(video,lower,area);
+ NFBCheck(fabs(video.frame.size.width-preKeyboardWidth)<.01 && fabs(CGRectGetMaxY(video.frame)-baselineBottom)<.01,@"keyboard down failed restore");
+ NFBCheck(NFBHasManualWindowInput(video),@"manual input marker lost");
+ NFBEndNativeMovieFit(video);
  host.hidden=YES;
 }

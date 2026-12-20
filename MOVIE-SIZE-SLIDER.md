@@ -1,3 +1,5 @@
+> Historical design only. Current behavior: see KEYBOARD-STABILITY-79.md.
+
 # Full 0.49.73 trial
 
 Based72/b1d8b00. Add MovieSizePercent50..100 default100, relative to absolute maximal aspect-fit region safeTop..lowerTop-4. Live preference reload changes native target, centered coordinates retained, no repeated multiplication of current bounds. UIKit production fixture checks100->50->100 and original-scale exit restore. Manual drag/resize yields the window as before; slider doesn't override a manual-yielded existing window: reopen a fresh pane to use auto fit again.

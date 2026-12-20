@@ -320,6 +320,12 @@ void NFBObserveSplitPlacement(NSString *app) {
         if (!completedInitialPlacement) completedInitialPlacement=[NSHashTable weakObjectsHashTable];
         if ([completedInitialPlacement containsObject:view]) return;
         __block BOOL initialApplied=NO;
+        NFBInstallNativeMovieFit();
+        BOOL trackedAtStart=NFBPlacementTrackingReady();
+        __block BOOL wroteInitial=NO;
+        __block CGRect writtenFrame=CGRectZero;
+        __weak UIView *initialParent=view.superview;
+        __weak UIWindow *initialHost=view.window;
         NSUInteger generation = ++placementGeneration;
         NSUInteger operation=NFBSplitCoordinator.shared.operationEpoch;
         __weak UIView *weakWindow = view;
@@ -333,6 +339,7 @@ void NFBObserveSplitPlacement(NSString *app) {
         NSTimeInterval window = NFBPlacementWindow();
         for (NSTimeInterval delay = 0;; delay += NFBPlacementStep) {
         if (delay > window + 0.0001) break;
+        BOOL finalCheck=delay+NFBPlacementStep>window+0.0001;
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay * NSEC_PER_SEC)),
                        dispatch_get_main_queue(), ^{
                 UIView *window = weakWindow;
@@ -354,6 +361,27 @@ void NFBObserveSplitPlacement(NSString *app) {
                 ![NFBTrollVisibleApp() isEqual:app] ||
                 (!window.superview && ![window isKindOfClass:UIWindow.class])) return;
             @try {
+                if (!window.window || !window.superview || [window isKindOfClass:UIWindow.class]) return;
+                if (NFBHasManualWindowInput(window)) {
+                    [completedInitialPlacement addObject:window]; initialApplied=YES; return;
+                }
+                if (wroteInitial) {
+                    if (initialParent!=window.superview || initialHost!=window.window) return;
+                    if (!trackedAtStart || !finalCheck || !window.window || window.hidden || window.alpha<.01) return;
+                    CGRect currentFrame=window.frame;
+                    CGRect hostFrame=[window.superview convertRect:window.window.bounds fromView:window.window];
+                    // One last position-only correction for a native size change.
+                    // Preserve the new scale, and never undo a position-only move.
+                    if (!CGSizeEqualToSize(currentFrame.size,writtenFrame.size) &&
+                        fabs(visualScale(window)-.86)<.005 && NFBMovieValidLower(currentFrame,hostFrame) &&
+                        CGAffineTransformIsIdentity(window.transform)) {
+                        CGPoint center=window.center;
+                        center.x+=CGRectGetMinX(hostFrame)-CGRectGetMinX(currentFrame);
+                        center.y+=CGRectGetMaxY(hostFrame)-CGRectGetMaxY(currentFrame);
+                        if (!CGPointEqualToPoint(center,window.center)) window.center=center;
+                    }
+                    initialApplied=YES; return;
+                }
                 SEL scale = NSSelectorFromString(@"setVisualScale:");
                 NSMethodSignature *sig = NFBSignature(window, scale);
                 if (sig.numberOfArguments != 3 || strcmp(sig.methodReturnType, @encode(void)) ||
@@ -375,14 +403,16 @@ void NFBObserveSplitPlacement(NSString *app) {
                 CGRect area = parent ? [parent convertRect:parent.window.bounds fromView:parent.window]
                     : ((UIWindow *)window).screen.bounds;
                 CGRect frame = window.frame;
-                if (CGRectIsEmpty(frame) || CGRectIsEmpty(area)) return;
+                if (CGRectIsEmpty(frame) || CGRectIsEmpty(area) || !isfinite(CGRectGetMaxY(frame)) ||
+                    !isfinite(frame.origin.x) || !isfinite(CGRectGetMaxY(area)) || !isfinite(area.origin.x)) return;
                 // Adjust center using the rendered frame, preserving rotation/transform.
                 CGPoint center = window.center;
                 center.x += CGRectGetMinX(area) - CGRectGetMinX(frame);
                 center.y += CGRectGetMaxY(area) - CGRectGetMaxY(frame);
                 window.center = center;
                 NFBTracePlacementResult(window,app,operation);
-                initialApplied=YES;
+                writtenFrame=window.frame; wroteInitial=YES;
+                if (finalCheck) initialApplied=YES;
                 [completedInitialPlacement addObject:window];
                 NFBDebugLog(@"placement: %@ requested scale=0.86 frame=%@", app, NSStringFromCGRect(window.frame));
             } @catch (NSException *exception) { NFBDebugLog(@"placement: %@", exception); }
@@ -888,8 +918,7 @@ BOOL NFBApplyMovieObservation(BOOL enabled, NFBOpenWindowObservation *observatio
             CGFloat h = fabs(basis.b)*view.bounds.size.width + fabs(basis.d)*view.bounds.size.height;
             // Bottom-align above the unchanged lower pane with a fixed 4pt gap.
             const CGFloat movieGap = 4.0;
-            CGFloat room = MAX(1, CGRectGetMinY(lower)-CGRectGetMinY(area)-movieGap);
-            (void)room;
+            if (CGRectGetMinY(lower)-CGRectGetMinY(area)-movieGap<=0) continue;
             NFBSplitBasis layoutBasis={basis.a,basis.b,basis.c,basis.d};
             NFBSplitMovieTarget layoutTarget=NFBSplitPlanMovie(area.origin.x,area.origin.y,area.size.width,area.size.height,
                 lower.origin.y,lower.size.width,lower.size.height,CGRectGetMaxY(lower),

@@ -1,3 +1,5 @@
+> Historical design only. Current behavior: see KEYBOARD-STABILITY-79.md.
+
 # Native centered movie fit groundwork (not implemented)
 
 User changed earlier top-aligned request: fit uniformly in safe-area-top .. lower-top-minus4; center horizontally AND vertically if width caps height. Preserve71 external transform<=1 and nonaccumulation behavior.

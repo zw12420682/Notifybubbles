@@ -32,6 +32,11 @@ static NSMapTable<UIView *,NFBNativeMovieLease *> *NFBFitLeases;
 static NSMapTable<UIView *,NSNumber *> *NFBFitManual;
 static NSMapTable<UIView *,NSHashTable<UIGestureRecognizer *> *> *NFBActiveFitPans;
 static BOOL NFBFitHooksReady;
+static NSHashTable<UIView *> *NFBTouchedWindows;
+BOOL NFBPlacementTrackingReady(void) { return NFBFitHooksReady; }
+BOOL NFBHasManualWindowInput(UIView *view) {
+    return [NFBTouchedWindows containsObject:view];
+}
 static double NFBMovieSizeFactor=1;
 static NSUInteger NFBMovieSizeRevision;
 void NFBConfigureMovieSize(double percent) {
@@ -131,10 +136,21 @@ BOOL NFBApplyNativeMovieFit(UIView *view,CGRect lower,CGRect area) {
         NSInteger resolved=NFBFitDirection(view,@"resolvedSceneOrientation");
         double uw=unit.size.width,uh=unit.size.height;
         if (resolved==3 || resolved==4) { double temp=uw;uw=uh;uh=temp; }
+        BOOL keyboard=NFBKeyboardVisible();
+        // Before Open publishes keyboard geometry, reserve the full-width
+        // portrait footprint (390x693 on the reported 390x844 device). Only
+        // tighten the video boundary. Never move the actual portrait or anchor.
+        if (keyboard) {
+            CGFloat reserve=MIN(area.size.width*16.0/9.0,area.size.height*0.82);
+            CGFloat limit=MAX(safe.y+36,CGRectGetMaxY(area)-reserve);
+            lower.origin.y=MIN(lower.origin.y,limit);
+        }
         NFBCenteredNativeTarget target=NFBCenteredNativeFit(area.origin.x,safe.y,area.size.width,lower.origin.y,4,uw,uh);
         if (!target.valid) return lease!=nil;
         double baselineBottom=target.y+target.height/2;
-        target.scale*=NFBMovieSizeFactor;
+        // Keyboard fit is temporary. Never overwrite the user's slider value.
+        double factor=keyboard ? MIN(1.0,NFBMovieSizeFactor) : NFBMovieSizeFactor;
+        target.scale*=factor;
         if (!NFBFitLeases) NFBFitLeases=[NSMapTable weakToStrongObjectsMapTable];
         if (!lease) {
             lease=[NFBNativeMovieLease new];lease.parent=view.superview;lease.host=host;
@@ -164,7 +180,7 @@ BOOL NFBApplyNativeMovieFit(UIView *view,CGRect lower,CGRect area) {
             return YES;
         }
         // A clamped result is stable only within its exact layout context.
-        BOOL keyboard=NFBKeyboardVisible();
+
         BOOL reuse=lease.fitReady && !reapply && state.owns && current==state.applied &&
             target.scale==lease.requested && lease.keyboard==keyboard && lease.safeY==safe.y &&
             lease.resolved==resolved && CGRectEqualToRect(lease.fitUnit,unit) &&
@@ -181,9 +197,10 @@ BOOL NFBApplyNativeMovieFit(UIView *view,CGRect lower,CGRect area) {
             NFBNativeFitCommit(&state,applied);lease.ownership=state;
             CGRect actual=[view convertRect:view.bounds toView:view.superview];
             double room=lower.origin.y-4-safe.y;
-            shrink=NFBMovieSizeFactor>1 ? 1 : fmin(1,fmin(area.size.width/MAX(1,actual.size.width),room/MAX(1,actual.size.height)));
+            shrink=factor>1 ? 1 : fmin(1,fmin(area.size.width/MAX(1,actual.size.width),room/MAX(1,actual.size.height)));
             if (shrink<=0 || !isfinite(shrink)) return YES;
             if (shrink<0.999) view.transform=CGAffineTransformScale(view.transform,shrink,shrink);
+            if (keyboard || lease.keyboard) NFBDebugLog(@"native-keyboard-fit: up=%d lower=%.2f requested=%.5f applied=%.5f shrink=%.4f",keyboard,lower.origin.y,target.scale,applied,shrink);
         }
         CGRect rendered=[view convertRect:view.bounds toView:view.superview];
         if (CGRectIsEmpty(rendered) || !isfinite(CGRectGetMaxY(rendered))) return YES;
@@ -211,6 +228,7 @@ static void NFBFitManualAction(id self,SEL cmd,id gesture,NSUInteger index) {
                 [NFBActiveFitPans setObject:pans forKey:self];
             }
             [pans addObject:gesture];
+            [NFBTouchedWindows addObject:self];
             [NFBFitManual setObject:@(NFBMovieSizeRevision) forKey:self];
             NFBNativeMovieLease *lease=[NFBFitLeases objectForKey:self];
             if (lease) { NFBNativeFitOwnership own=lease.ownership;own.owns=NO;own.relinquished=YES;lease.ownership=own; }
@@ -241,5 +259,6 @@ void NFBInstallNativeMovieFit(void) {
         class_addMethod(cls,sel,method_getImplementation(methods[i]),method_getTypeEncoding(methods[i]));
         MSHookMessageEx(cls,sel,replacements[i],(IMP *)&NFBOriginalManualPan[i]);
     }
+    NFBTouchedWindows=[NSHashTable weakObjectsHashTable];
     NFBFitHooksReady=YES;
 }

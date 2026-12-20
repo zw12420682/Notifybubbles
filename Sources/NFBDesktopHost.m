@@ -119,8 +119,22 @@ void NFBSetMovieDesktopParked(NSUInteger identifier, BOOL parked) {
         // The home host must not remain above the now-unleased Open windows.
         active.loweredForMoviePark=active.window.windowLevel==active.hostedWindowLevel;
         if (active.loweredForMoviePark) active.window.windowLevel=active.originalWindowLevel;
-        if (active.window.isKeyWindow && active.previousKeyWindow && !active.previousKeyWindow.hidden)
-            [active.previousKeyWindow makeKeyWindow];
+        UIWindow *previous=active.previousKeyWindow;
+        BOOL eligible=previous && previous!=active.window && !previous.hidden && previous.alpha>.01 &&
+            previous.windowScene==active.window.windowScene && previous.userInteractionEnabled;
+        if (active.window.isKeyWindow && eligible) [previous makeKeyWindow];
+        if (NFBDebugLoggingEnabled()) {
+            NFBDebugLog(@"desktop-focus: session=%lu eligible=%d previousClass=%@ sameScene=%d retained=%d",
+                (unsigned long)identifier,eligible,NSStringFromClass(previous.class),
+                previous.windowScene==active.window.windowScene,active.window.isKeyWindow);
+            __weak NFBDesktopSession *weakPark=active;
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(.35*NSEC_PER_SEC)),dispatch_get_main_queue(),^{
+                NFBDesktopSession *park=weakPark;
+                if (!park || session!=park || !park.movieParked || park.restoring || !NFBDebugLoggingEnabled()) return;
+                NFBDebugLog(@"desktop-focus: settled session=%lu homeKey=%d previousKey=%d",(unsigned long)identifier,
+                    park.window.isKeyWindow,park.previousKeyWindow.isKeyWindow);
+            });
+        }
         if (active.window.isKeyWindow)
             NFBDebugLog(@"desktop-focus: park retained key previous=%p previousHidden=%d previousSame=%d",
                 active.previousKeyWindow,active.previousKeyWindow.hidden,active.previousKeyWindow==active.window);
