@@ -125,5 +125,26 @@ static void NFBRunNativeFitTests(void) {
  NFBCheck(fabs(video.frame.size.width-preKeyboardWidth)<.01 && fabs(CGRectGetMaxY(video.frame)-baselineBottom)<.01,@"keyboard down failed restore");
  NFBCheck(NFBHasManualWindowInput(video),@"manual input marker lost");
  NFBEndNativeMovieFit(video);
+ // Replay 79: same upper pane, native scale drift BEFORE WeChat keyboard.
+ NFBConfigureMovieSize(108);CGRect normal=CGRectMake(0,248,335,596);
+ NFBApplyNativeMovieFit(video,normal,area);double normalScale=video.visualScale;
+ for (int i=0;i<10;i++) {
+  video.visualScale=.53191;[video refreshScaleLayoutForCurrentVisualScale];
+  NFBApplyNativeMovieFit(video,normal,area);
+  NFBCheck(fabs(video.visualScale-normalScale)<.001,@"native drift caused permanent yield");
+ }
+ fixtureFitKeyboard=YES;NFBApplyNativeMovieFit(video,typing,area);
+ NFBCheck(CGRectGetMaxY(video.frame)<=147.01 && CGRectGetMinY(video.frame)>=parentTop-.01,@"drift blocked keyboard shrink");
+ fixtureFitKeyboard=NO;NFBApplyNativeMovieFit(video,normal,area);
+ NFBCheck(fabs(video.visualScale-normalScale)<.001,@"lost slider after keyboard");
+ pan.fixtureState=UIGestureRecognizerStateBegan;[video handlePan:pan];
+ video.visualScale=.49;[video refreshScaleLayoutForCurrentVisualScale];video.center=CGPointMake(180,138);
+ fixtureFitKeyboard=YES;NFBApplyNativeMovieFit(video,typing,area);
+ NFBCheck(video.visualScale==.49,@"keyboard stole active gesture");
+ pan.fixtureState=UIGestureRecognizerStateEnded;[video handlePan:pan];
+ NFBApplyNativeMovieFit(video,typing,area);
+ NFBCheck(CGRectGetMaxY(video.frame)<=147.01,@"manual pane did not avoid keyboard");
+ fixtureFitKeyboard=NO;NFBApplyNativeMovieFit(video,normal,area);
+ NFBCheck(fabs(video.visualScale-.49)<.001 && CGPointEqualToPoint(video.center,CGPointMake(180,138)),@"manual geometry not restored");
  host.hidden=YES;
 }

@@ -16,7 +16,7 @@ extern void MSHookMessageEx(Class,SEL,IMP,IMP *);
 @property(nonatomic,weak) UIWindow *host;
 @property(nonatomic) NSInteger scene,container;
 @property(nonatomic) NSUInteger sizeRevision;
-@property(nonatomic) BOOL fitReady, keyboard;
+@property(nonatomic) BOOL fitReady, keyboard, temporaryManualFit;
 @property(nonatomic) CGRect fitArea, fitLower, fitUnit, fitBounds, hostBounds;
 @property(nonatomic) NSInteger resolved;
 @property(nonatomic) CGFloat safeY;
@@ -82,7 +82,7 @@ void NFBEndNativeMovieFit(UIView *view) {
         BOOL same=view.superview==lease.parent && view.window==lease.host &&
             NFBFitDirection(view,@"sceneOrientation")==lease.scene &&
             NFBFitDirection(view,@"containerOrientation")==lease.container;
-        BOOL manual=[NFBFitManual objectForKey:view]!=nil;
+        BOOL manual=[NFBFitManual objectForKey:view]!=nil && !lease.temporaryManualFit;
         if (NFBNativeFitCanRestore(&state,NFBFitScale(view),same,manual)) {
             BOOL ownCenter=CGPointEqualToPoint(view.center,lease.appliedCenter);
             NFBFitRefresh(view,state.original);
@@ -110,10 +110,14 @@ BOOL NFBApplyNativeMovieFit(UIView *view,CGRect lower,CGRect area) {
         for (UIGestureRecognizer *pan in [NFBActiveFitPans objectForKey:view]) {
             if (pan.state==UIGestureRecognizerStateBegan || pan.state==UIGestureRecognizerStateChanged) return YES;
         }
-        if (manualRevision && !reapply) {
-            if (lease && NSProcessInfo.processInfo.systemUptime-lease.lastReasonLog>3) {
-                lease.lastReasonLog=NSProcessInfo.processInfo.systemUptime;
-                NFBDebugLog(@"native-fit-yielded: target=%p reason=manual-or-external revision=%lu",view,(unsigned long)lease.sizeRevision);
+        BOOL keyboard=NFBKeyboardVisible();
+        BOOL temporary=manualRevision!=nil && !reapply;
+        // A completed user gesture owns ordinary layout, but not the temporary
+        // keyboard-safe rectangle. An active gesture has already returned above.
+        if (temporary && !keyboard) {
+            if (lease.temporaryManualFit) {
+                NFBDebugLog(@"native-keyboard-restore: manual target=%p",view);
+                NFBEndNativeMovieFit(view);
             }
             return YES;
         }
@@ -136,7 +140,7 @@ BOOL NFBApplyNativeMovieFit(UIView *view,CGRect lower,CGRect area) {
         NSInteger resolved=NFBFitDirection(view,@"resolvedSceneOrientation");
         double uw=unit.size.width,uh=unit.size.height;
         if (resolved==3 || resolved==4) { double temp=uw;uw=uh;uh=temp; }
-        BOOL keyboard=NFBKeyboardVisible();
+
         // Before Open publishes keyboard geometry, reserve the full-width
         // portrait footprint (390x693 on the reported 390x844 device). Only
         // tighten the video boundary. Never move the actual portrait or anchor.
@@ -160,11 +164,19 @@ BOOL NFBApplyNativeMovieFit(UIView *view,CGRect lower,CGRect area) {
             [NFBFitLeases setObject:lease forKey:view];
         }
         NFBNativeFitOwnership state=lease.ownership;
+        if (temporary && !lease.temporaryManualFit) {
+            double before=NFBFitScale(view);
+            if (!NFBNativeFitScaleValid(before)) return YES;
+            lease.originalCenter=view.center;lease.originalTransform=view.transform;
+            state=(NFBNativeFitOwnership){0};lease.fitReady=NO;
+            lease.temporaryManualFit=YES;
+            NFBDebugLog(@"native-keyboard-borrow: target=%p original=%.5f",view,before);
+        }
         if (reapply) {
             // Explicit setting change opts this pane back into automatic size.
             // Restore on exit to the user's CURRENT geometry, not pre-drag data.
-            BOOL yielded=state.relinquished || manualRevision!=nil ||
-                (state.owns && !NFBNativeFitSameScale(NFBFitScale(view),state.applied));
+            BOOL yielded=!lease.temporaryManualFit && (state.relinquished || manualRevision!=nil);
+            lease.temporaryManualFit=NO;
             if (yielded) {
                 lease.originalCenter=view.center;lease.originalTransform=view.transform;
                 state=(NFBNativeFitOwnership){0};
@@ -174,11 +186,18 @@ BOOL NFBApplyNativeMovieFit(UIView *view,CGRect lower,CGRect area) {
             NFBDebugLog(@"native-fit-reapply: target=%p revision=%lu",view,(unsigned long)NFBMovieSizeRevision);
         }
         double current=NFBFitScale(view);
-        if (!NFBNativeFitCanApply(&state,current,NO)) {
-            lease.ownership=state;[NFBFitManual setObject:@(NFBMovieSizeRevision) forKey:view];
-            NFBDebugLog(@"native-fit-yielded: target=%p reason=scale-changed current=%.5f previous=%.5f",view,NFBFitScale(view),state.applied);
-            return YES;
+        if (!NFBNativeFitScaleValid(current)) return YES;
+        if (state.owns && !NFBNativeFitSameScale(current,state.applied)) {
+            // No drag/resize callback: a scale mismatch is not a manual gesture.
+            // Invalidate the applied result, never recapture the original scale.
+            if (NSProcessInfo.processInfo.systemUptime-lease.lastReasonLog>3) {
+                lease.lastReasonLog=NSProcessInfo.processInfo.systemUptime;
+                NFBDebugLog(@"native-fit-drift: target=%p current=%.5f previous=%.5f keyboard=%d",view,current,state.applied,keyboard);
+            }
+            state.owns=false;lease.fitReady=NO;
         }
+        if (!NFBNativeFitCanApply(&state,current,NO)) return YES;
+        if (temporary) target.scale=MIN(target.scale,state.original);
         // A clamped result is stable only within its exact layout context.
 
         BOOL reuse=lease.fitReady && !reapply && state.owns && current==state.applied &&
@@ -231,7 +250,7 @@ static void NFBFitManualAction(id self,SEL cmd,id gesture,NSUInteger index) {
             [NFBTouchedWindows addObject:self];
             [NFBFitManual setObject:@(NFBMovieSizeRevision) forKey:self];
             NFBNativeMovieLease *lease=[NFBFitLeases objectForKey:self];
-            if (lease) { NFBNativeFitOwnership own=lease.ownership;own.owns=NO;own.relinquished=YES;lease.ownership=own; }
+            if (lease) { lease.temporaryManualFit=NO; lease.fitReady=NO; NFBNativeFitOwnership own=lease.ownership;own.owns=NO;own.relinquished=YES;lease.ownership=own; }
         }
     }
     NFBOriginalManualPan[index](self,cmd,gesture);
