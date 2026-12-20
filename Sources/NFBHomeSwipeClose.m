@@ -1,4 +1,5 @@
 #import "NFBHomeSwipeClose.h"
+#import "NFBDesktopHost.h"
 #import "NFBHomeSwipePolicy.h"
 #import "NFBWindowControls.h"
 #import "NFBWindowState.h"
@@ -59,6 +60,8 @@ static BOOL NFBHomeSwipeSessionValid(NFBHomeSwipeSession *session) {
 static NFBHomeSwipeSession *NFBHomeSwipeBegin(id manager, id tongue, double distance, double velocity) {
     if (!NFBHomeSwipeEnabled || !NFBHomeSwipeUnlocked() ||
         NFBGet(manager, @"deckGrabberTongue") != tongue) return nil;
+    // Decide only at began: never intercept a hosted desktop as an app.
+    if (NFBDesktopSplitActive() && !NFBMovieDesktopParked()) return nil;
     id value = NFBGet(tongue, @"edgePullGestureRecognizer");
     if (![value isKindOfClass:UIPanGestureRecognizer.class] ||
         value != NFBGet(manager, @"homeGestureBottomEdgeRecognizer")) return nil;
@@ -106,6 +109,9 @@ static void NFBHomeSwipePull(id manager, SEL command, id tongue, double distance
         objc_setAssociatedObject(manager, &NFBHomeSwipeSessionKey, session, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
     if (!session || session.tongue != tongue) {
+        if (NFBDebugLoggingEnabled() && NFBDesktopSplitActive() && !NFBMovieDesktopParked()) {
+            @try { NFBTraceDesktopPull(phase,distance); } @catch (__unused NSException *error) {}
+        }
         NFBOriginalPull[phase](manager, command, tongue, distance, velocity, gesture); return;
     }
     // Suppress the whole owned stream, including invalid/cancelled tails. Never

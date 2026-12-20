@@ -9,7 +9,10 @@
 static NSUInteger hookCount, originalCalls, closeCalls, fixtureOperation;
 static UIView *currentTarget, *lastClosed;
 static NFBWindowState *fixtureState;
-static BOOL locked;
+static BOOL locked, hostedTest, parkedTest;
+BOOL NFBDesktopSplitActive(void) { return hostedTest; }
+BOOL NFBMovieDesktopParked(void) { return parkedTest; }
+void NFBTraceDesktopPull(NSUInteger phase,double distance) { (void)phase;(void)distance; }
 void MSHookMessageEx(Class cls, SEL selector, IMP replacement, IMP *original) {
     *original = method_setImplementation(class_getInstanceMethod(cls,selector),replacement); ++hookCount;
 }
@@ -186,6 +189,14 @@ static void NFBRunHomeSwipeTests(UIWindow *host) {
         NFBTestPhase(manager,pan,2);
         NFBCheck(closeCalls==3+i && originalCalls==native+2,@"device diagonal began closes B without forwarding system home for A");
     }
+    NSUInteger originals=originalCalls, closed=closeCalls;
+    hostedTest=YES;
+    NFBTestPhase(manager,pan,0); NFBTestPhase(manager,pan,1); NFBTestPhase(manager,pan,2);
+    NFBCheck(originalCalls==originals+3 && closeCalls==closed,@"desktop forwards complete system stream despite stale target");
+    parkedTest=YES;
+    NFBTestPhase(manager,pan,0); NFBTestPhase(manager,pan,2);
+    NFBCheck(originalCalls==originals+3 && closeCalls==closed+1,@"lower app orange action preserved");
+    hostedTest=NO;parkedTest=NO;
     NFBCheck([fixtureState.frontApp isEqualToString:@"test.A"],@"underlying A identity preserved");
 }
 #import "NativeMovieFitFixture.h"

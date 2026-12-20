@@ -603,6 +603,14 @@ UIView *NFBDesktopSplitHitTest(UIWindow *window, CGPoint point, UIEvent *event, 
         Class floatingClass=NFBTrollFloatingWindowClass();
         return floatingClass ? NFBDesktopFloatingHit(window,active.panel,floatingClass,window,point,event) : nil;
     }
+    if (event && NFBDebugLoggingEnabled() && point.y>=CGRectGetMaxY(window.bounds)-24) {
+        static CFTimeInterval lastEdge;
+        CFTimeInterval now=CACurrentMediaTime();
+        if (now-lastEdge>.4) {
+            lastEdge=now;
+            NFBDebugLog(@"desktop-pull: edge hit session=%lu y=%.1f",(unsigned long)active.identifier,point.y);
+        }
+    }
     CGPoint local = [active.panel convertPoint:point fromView:window];
     if (![active.panel pointInside:local withEvent:event]) {
         Class floatingClass = NFBTrollFloatingWindowClass();
@@ -749,6 +757,28 @@ static NSArray<UIWindow *> *NFBDesktopWindows(void) {
     [windows addObjectsFromArray:UIApplication.sharedApplication.windows];
 #pragma clang diagnostic pop
     return windows.array;
+}
+void NFBTraceDesktopPull(NSUInteger phase, double distance) {
+    if (!NFBDebugLoggingEnabled() || !session || session.movieParked || session.restoring) return;
+    NSUInteger identifier=session.identifier;
+    static BOOL updated;
+    if (phase==0) updated=NO;
+    if (phase==1 && updated) return;
+    if (phase==1) updated=YES;
+    NFBDebugLog(@"desktop-pull: system phase=%lu distance=%.1f session=%lu",(unsigned long)phase,distance,(unsigned long)identifier);
+    if (phase==1) return;
+    for (NSNumber *delay in @[@0.12,@0.55,@1.2]) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(delay.doubleValue*NSEC_PER_SEC)),dispatch_get_main_queue(),^{
+            if (!NFBDebugLoggingEnabled()) return;
+            @try {
+                for (UIWindow *w in NFBDesktopWindows()) {
+                    NSString *name=NSStringFromClass(w.class);
+                    if (![name containsString:@"Switcher"] && ![name isEqual:@"TOJBFloatingHostWindow"] && w!=session.window) continue;
+                    NFBDebugLog(@"desktop-pull: sample=%@ phase=%lu session=%lu active=%lu class=%@ hidden=%d alpha=%.2f level=%.1f key=%d interaction=%d",delay,(unsigned long)phase,(unsigned long)identifier,(unsigned long)NFBDesktopSessionIdentifier(),name,w.hidden,w.alpha,w.windowLevel,w.isKeyWindow,w.userInteractionEnabled);
+                }
+            } @catch (__unused NSException *e) {}
+        });
+    }
 }
 static BOOL NFBDesktopContainsFloating(UIView *view) {
     Class floating = NFBTrollFloatingWindowClass();
