@@ -44,6 +44,7 @@ typedef NS_ENUM(NSUInteger, NFBDesktopMutationPhase) {
 @property(nonatomic, copy) NSArray<NSLayoutConstraint *> *constraints;
 @property(nonatomic, strong) NSTimer *timer;
 @property(nonatomic, strong) UIVisualEffectView *backgroundFrost;
+@property(nonatomic) BOOL hostedFrostHidden;
 @property(nonatomic) NSUInteger wallpaperCount;
 @property(nonatomic,strong) NFBStateLedger *appearanceState, *interactionState, *siblingState;
 @property(nonatomic) CFTimeInterval lastInteractionScan;
@@ -179,7 +180,9 @@ void NFBSetMovieDesktopParked(NSUInteger identifier, BOOL parked) {
         if (active.loweredForMoviePark && active.window.windowLevel==active.originalWindowLevel)
             active.window.windowLevel=active.hostedWindowLevel;
         active.loweredForMoviePark=NO;
-        active.backgroundFrost.hidden=NO;
+        // Restore the original hosted state, not unconditional visibility.
+        active.backgroundFrost.hidden=active.hostedFrostHidden;
+        NFBDebugLog(@"movie-frost: resume session=%lu present=%d hidden=%d",(unsigned long)identifier,active.backgroundFrost!=nil,active.backgroundFrost.hidden);
         // No re-transplant, refresh, focus acquisition or opening animation.
         [UIView performWithoutAnimation:^{
             active.panel.transform=CGAffineTransformIdentity; active.panel.alpha=1;
@@ -1469,6 +1472,8 @@ BOOL NFBShowDesktopInSplit(UIView *anchor) {
             [next.siblingState remember:sibling key:@"sibling visibility" restore:^{ sibling.hidden=hidden; }];
             sibling.hidden=YES;
         }
+        next.hostedFrostHidden=next.backgroundFrost.hidden;
+        NFBDebugLog(@"movie-frost: initial session=%lu present=%d hidden=%d",(unsigned long)next.identifier,next.backgroundFrost!=nil,next.hostedFrostHidden);
         window.backgroundColor=UIColor.clearColor; window.opaque=NO;
         next.hostedWindowLevel = MAX(anchor.window.windowLevel + 2, UIWindowLevelStatusBar + 1);
         window.windowLevel = next.hostedWindowLevel;

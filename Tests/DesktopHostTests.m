@@ -292,6 +292,10 @@ extern UIView *NFBDesktopSplitHitTest(UIWindow *, CGPoint, UIEvent *, BOOL *);
         Check(desktop.window.isKeyWindow,@"touch activation gives native desktop focus");
         NSUInteger retainedSession=NFBDesktopSessionIdentifier();
         UIView *retainedParent=desktop.superview;
+        UIVisualEffectView *testFrost=nil;
+        for (UIView *child in root.view.subviews) if ([child isKindOfClass:UIVisualEffectView.class]) testFrost=(UIVisualEffectView *)child;
+        Check(testFrost!=nil,@"missing test frost");
+        BOOL initialFrostHidden=testFrost.hidden;
         CGFloat hostedLevel=nativeWindow.windowLevel;
         for (NSUInteger cycle=0;cycle<3;++cycle) {
             NFBSetMovieDesktopParked(retainedSession,YES);
@@ -307,6 +311,7 @@ extern UIView *NFBDesktopSplitHitTest(UIWindow *, CGPoint, UIEvent *, BOOL *);
             Check(NFBMovieDesktopParked(),@"stale session cannot resume parked desktop");
             desktop.hidden=YES; desktop.alpha=0;
             NFBSetMovieDesktopParked(retainedSession,NO);
+            Check(testFrost.hidden==initialFrostHidden,@"resume changed initial frost visibility");
             Check(!desktop.hidden && desktop.alpha==1,@"resume shows same hosted desktop content, not wallpaper only");
             desktop.hidden=YES; NFBUpdateDesktopSplit(YES);
             Check(!desktop.hidden,@"visible movie session repairs subsequent root hiding");
