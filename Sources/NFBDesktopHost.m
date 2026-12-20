@@ -45,6 +45,7 @@ typedef NS_ENUM(NSUInteger, NFBDesktopMutationPhase) {
 @property(nonatomic, strong) NSTimer *timer;
 @property(nonatomic, strong) UIVisualEffectView *backgroundFrost;
 @property(nonatomic) BOOL hostedFrostHidden;
+@property(nonatomic,strong) UIView *movieStatusBlack;
 @property(nonatomic) NSUInteger wallpaperCount;
 @property(nonatomic,strong) NFBStateLedger *appearanceState, *interactionState, *siblingState;
 @property(nonatomic) CFTimeInterval lastInteractionScan;
@@ -143,6 +144,7 @@ void NFBSetMovieDesktopParked(NSUInteger identifier, BOOL parked) {
     active.moviePersistent=YES;
     if (active.movieParked==parked) return;
     active.movieParked=parked;
+    if (parked) { [active.movieStatusBlack removeFromSuperview];active.movieStatusBlack=nil; }
     NFBTraceNativeBar(parked ? @"app-before" : @"desktop-before-resume",identifier,active.desktop);
     if (parked) {
         [NFBMovieHostLease() releaseSession:identifier];
@@ -548,8 +550,46 @@ void NFBUpdateMovieDesktopTouchHosts(NSArray<UIWindow *> *hosts) {
     }
     [NFBMovieHostLease() updateHosts:eligible desktop:session.window session:session.identifier];
 }
+// Paint only the wallpaper tier, below the native status bar. Never cover
+// the 84 opening with a new high-level window or borrow status-bar views.
+static void NFBUpdateMovieStatusBlack(NFBDesktopSession *active, NSArray<UIView *> *windows) {
+    UIView *upper=windows.firstObject;
+    UIWindow *videoHost=upper.window;
+    UIWindow *wallpaper=nil;
+    if (active.moviePersistent && !active.movieParked && videoHost.windowScene &&
+        videoHost.windowScene==active.window.windowScene) {
+        for (UIWindow *candidate in NFBDesktopWindows()) {
+            if ([NSStringFromClass(candidate.class) isEqualToString:@"_SBWallpaperSecureWindow"] &&
+                candidate.windowScene==videoHost.windowScene && !candidate.hidden && !candidate.userInteractionEnabled &&
+                candidate.windowLevel<UIWindowLevelNormal && CGSizeEqualToSize(candidate.bounds.size,videoHost.bounds.size)) {
+                wallpaper=candidate; break;
+            }
+        }
+    }
+    CGFloat top=videoHost.safeAreaInsets.top;
+    for (UIWindow *candidate in videoHost.windowScene.windows)
+        if (!candidate.hidden && candidate.alpha>.01 && CGSizeEqualToSize(candidate.bounds.size,videoHost.bounds.size))
+            top=MAX(top,candidate.safeAreaInsets.top);
+    if (!wallpaper || !isfinite(top) || top<=0 || top>=videoHost.bounds.size.height/3) {
+        [active.movieStatusBlack removeFromSuperview];active.movieStatusBlack=nil;return;
+    }
+    CGRect strip=videoHost.bounds;strip.size.height=top;
+    CGRect frame=CGRectIntersection(wallpaper.bounds,[wallpaper convertRect:strip fromWindow:videoHost]);
+    if (CGRectIsEmpty(frame) || !isfinite(CGRectGetMaxY(frame))) {
+        [active.movieStatusBlack removeFromSuperview];active.movieStatusBlack=nil;return;
+    }
+    UIView *black=active.movieStatusBlack;
+    if (black.superview!=wallpaper || !black) {
+        [black removeFromSuperview];black=[[UIView alloc] initWithFrame:frame];
+        black.backgroundColor=UIColor.blackColor;black.userInteractionEnabled=NO;
+        black.accessibilityElementsHidden=YES;
+        [wallpaper addSubview:black];active.movieStatusBlack=black;
+        NFBDebugLog(@"movie-status-black: session=%lu tier=%.1f band=%@",(unsigned long)active.identifier,wallpaper.windowLevel,NSStringFromCGRect(frame));
+    } else if (!CGRectEqualToRect(black.frame,frame)) black.frame=frame;
+}
 void NFBPublishMovieTouchWindows(NSArray<UIView *> *windows, NSUInteger desktopSession) {
     if (!NSThread.isMainThread || !session || session.restoring || session.identifier!=desktopSession) return;
+    NFBUpdateMovieStatusBlack(session,windows);
     [NFBMovieHostLease() publishTouchWindows:windows session:desktopSession];
 }
 // Use the native home window: its controller and scene remain the desktop owners.
@@ -1208,6 +1248,7 @@ static void NFBLogHomeReturn(NSString *phase, NSUInteger identifier, UIView *des
     if (timing) NFBLogHomeReturn(@"before",self.identifier,self.desktop);
     [NFBMovieHostLease() releaseSession:self.identifier];
     self.restoring=YES;
+    [self.movieStatusBlack removeFromSuperview];self.movieStatusBlack=nil;
     self.mutationPhase=NFBDesktopMutationRestoring;
     self.widgetRefreshCancelled=YES;
     if (NFBDebugLoggingEnabled()) {
