@@ -488,6 +488,7 @@ static BOOL edgeRailHugging(BOOL halfHidden, BOOL expanded) {
         _gestureTimes = [NSMutableDictionary dictionary];
         _retractTokens=[NSMutableDictionary dictionary];
         _railStateStore = [NFBRailStateStore new];
+        [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(nfbSwitcherChanged:) name:@"NFBDesktopSwitcherChanged" object:nil];
         // The window does not exist yet: the committed column state is "shown",
         // so the first request explores the normal reveal path.
         _columnTargetOffscreen = NO;
@@ -1957,6 +1958,15 @@ static NSString *NFBFrontmostAppID(void) {
     }
 }
 
+- (void)nfbSwitcherChanged:(NSNotification *)note {
+    (void)note;
+    if (NFBDesktopSwitcherVisible()) {
+        ++self.columnSlideToken;self.columnSliding=NO;
+        self.window.hidden=YES;
+        self.window.rootViewController.view.userInteractionEnabled=NO;
+    }
+    [self setNeedsRefresh];
+}
 - (void)refresh {
     NSAssert(NSThread.isMainThread, @"UI must be on main thread");
     [self traceClearView:@"refresh-enter"];
@@ -1965,6 +1975,9 @@ static NSString *NFBFrontmostAppID(void) {
     [self updatePrivacy];
     NFBUpdateOpenEdge(self.enabled);
     NFBSplitCoordinator *splitCore=NFBSplitCoordinator.shared;
+    if (self.enabled && ![self isLocked] && NFBDesktopSwitcherVisible()) {
+        self.window.hidden=YES;self.layoutRecording=NO;self.lastRefreshIncomplete=YES;return;
+    }
     [splitCore reconcile];
     BOOL movieActive=splitCore.movieActive;
     // A dismissed app (long-press exit or one-click clear) is only marked

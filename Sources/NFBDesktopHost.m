@@ -45,6 +45,8 @@ typedef NS_ENUM(NSUInteger, NFBDesktopMutationPhase) {
 @property(nonatomic, strong) NSTimer *timer;
 @property(nonatomic, strong) UIVisualEffectView *backgroundFrost;
 @property(nonatomic) BOOL hostedFrostHidden;
+@property(nonatomic) BOOL switcherFront;
+@property(nonatomic) CGFloat switcherTier;
 @property(nonatomic,strong) UIView *movieStatusBlack;
 @property(nonatomic) NSUInteger wallpaperCount;
 @property(nonatomic,strong) NFBStateLedger *appearanceState, *interactionState, *siblingState;
@@ -597,7 +599,7 @@ void NFBPublishMovieTouchWindows(NSArray<UIView *> *windows, NSUInteger desktopS
 UIView *NFBDesktopSplitHitTest(UIWindow *window, CGPoint point, UIEvent *event, BOOL *handled) {
     NFBDesktopSession *active = session;
     *handled = active && !active.restoring && active.window == window;
-    if (!*handled) return nil;
+    if (!*handled || active.switcherFront) return nil;
     if (active.movieParked) {
         // Shared host may contain Open roots: route those only, never hidden home.
         Class floatingClass=NFBTrollFloatingWindowClass();
@@ -909,6 +911,34 @@ static NSArray<NSLayoutConstraint *> *NFBDesktopExternalConstraints(UIView *desk
         }
     return result;
 }
+BOOL NFBDesktopSwitcherVisible(void) { return session.switcherFront; }
+static BOOL NFBFollowSwitcher(NFBDesktopSession *active) {
+    if (active.movieParked || !active.window.windowScene) return NO;
+    UIWindow *front=nil;
+    for (UIWindow *w in active.window.windowScene.windows) {
+        if ([NSStringFromClass(w.class) isEqualToString:@"SBMainSwitcherWindow"] &&
+            !w.hidden && w.alpha>.01 && (w.isKeyWindow || w.userInteractionEnabled || active.switcherFront)) {
+            front=w;break;
+        }
+    }
+    if (front && !active.switcherFront && front.windowLevel>active.originalWindowLevel+2 &&
+        active.window.windowLevel==active.hostedWindowLevel && front.windowLevel<active.hostedWindowLevel) {
+        active.switcherTier=front.windowLevel-2;
+        active.switcherFront=YES;
+        active.window.windowLevel=active.switcherTier;
+        [NFBMovieHostLease() followDesktopTier:active.identifier];
+        NFBDebugLog(@"desktop-switcher: enter session=%lu desktop=%.1f switcher=%.1f",(unsigned long)active.identifier,active.window.windowLevel,front.windowLevel);
+    } else if (!front && active.switcherFront) {
+        active.switcherFront=NO;
+        if (active.window.windowLevel==active.switcherTier) {
+            active.window.windowLevel=active.hostedWindowLevel;
+            [NFBMovieHostLease() followDesktopTier:active.identifier];
+        }
+        NFBDebugLog(@"desktop-switcher: exit session=%lu desktop=%.1f",(unsigned long)active.identifier,active.window.windowLevel);
+    } else return active.switcherFront;
+    [NSNotificationCenter.defaultCenter postNotificationName:@"NFBDesktopSwitcherChanged" object:nil];
+    return active.switcherFront;
+}
 static BOOL NFBDesktopLocked(void) {
     id lock = NFBCheckedObject(NSClassFromString(@"SBLockScreenManager"), @"sharedInstance");
     return NFBCheckedBool(lock, @"isUILocked", YES);
@@ -1216,6 +1246,7 @@ static UIView *NFBSystemWallpaperView(UIWindow *excluding) {
     if (NFBDesktopLocked()) {
         NFBCloseDesktopSplit(); return;
     }
+    if (NFBFollowSwitcher(self)) return;
     if (self.pendingApp.length) {
         NFBInvalidateWindowState();
         NFBWindowState *state=NFBCurrentWindowState();
@@ -1278,6 +1309,10 @@ static void NFBLogHomeReturn(NSString *phase, NSUInteger identifier, UIView *des
     if (timing) NFBLogHomeReturn(@"before",self.identifier,self.desktop);
     [NFBMovieHostLease() releaseSession:self.identifier];
     self.restoring=YES;
+    if (self.switcherFront) {
+        self.switcherFront=NO;
+        [NSNotificationCenter.defaultCenter postNotificationName:@"NFBDesktopSwitcherChanged" object:nil];
+    }
     [self.movieStatusBlack removeFromSuperview];self.movieStatusBlack=nil;
     self.mutationPhase=NFBDesktopMutationRestoring;
     self.widgetRefreshCancelled=YES;

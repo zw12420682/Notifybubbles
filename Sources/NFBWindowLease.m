@@ -22,6 +22,15 @@
         host.windowLevel=entry.original;
     [self.entries removeObjectForKey:host];
 }
+- (void)followDesktopTier:(NSUInteger)identifier {
+    if (!identifier || identifier!=self.sessionIdentifier || !self.desktop) return;
+    for (UIWindow *host in self.entries.keyEnumerator.allObjects) {
+        if (![self ownsHost:host session:identifier]) continue;
+        NFBWindowLeaseEntry *entry=[self.entries objectForKey:host];
+        entry.applied=self.desktop.windowLevel+1;
+        host.windowLevel=entry.applied;
+    }
+}
 - (void)releaseSession:(NSUInteger)identifier {
     NSAssert(NSThread.isMainThread,@"window leases require main queue");
     if (identifier!=self.sessionIdentifier) return; // old teardown cannot release new session

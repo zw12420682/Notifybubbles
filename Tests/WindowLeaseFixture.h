@@ -7,6 +7,10 @@ static void RunWindowLeaseTests(void) {
     UIWindow *b=[[UIWindow alloc] initWithFrame:desktop.bounds];b.hidden=NO;b.windowLevel=40;
     [lease updateHosts:@[a] desktop:desktop session:1];
     Check(a.windowLevel==1002 && [lease ownsHost:a session:1],@"level and touch acquired together");
+    desktop.windowLevel=3;[lease followDesktopTier:1];
+    Check(a.windowLevel==4 && [lease ownsHost:a session:1],@"video behind system switcher");
+    desktop.windowLevel=1001;[lease followDesktopTier:1];
+    Check(a.windowLevel==1002,@"video tier restored on exit");
     [lease updateHosts:@[b] desktop:desktop session:2];
     Check(a.windowLevel==30 && b.windowLevel==1002,@"new desktop session releases previous host");
     [lease releaseSession:1];

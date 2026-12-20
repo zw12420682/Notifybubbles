@@ -770,6 +770,7 @@ BOOL NFBUpdateMovieMode(BOOL enabled) {
 BOOL NFBApplyMovieObservation(BOOL enabled, NFBOpenWindowObservation *observation) {
     if (!NSThread.isMainThread) return NO;
     CFTimeInterval now = CACurrentMediaTime();
+    if (enabled && NFBDesktopSwitcherVisible()) return movieIsActive;
     BOOL explicitlyClosed=movieHadLandscape && observation.classAvailable && observation.sceneAvailable &&
         observation.landscapeWindows.count==0;
     if (explicitlyClosed) for (UIView *old in movieLastLandscape.allObjects) {

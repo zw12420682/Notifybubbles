@@ -10,5 +10,6 @@
 - (void)publishTouchWindows:(NSArray<UIView *> *)windows session:(NSUInteger)identifier;
 - (UIView *)nativeHitInHost:(UIWindow *)host point:(CGPoint)point event:(UIEvent *)event session:(NSUInteger)identifier;
 - (BOOL)ownsHost:(UIWindow *)host session:(NSUInteger)identifier;
+- (void)followDesktopTier:(NSUInteger)identifier;
 - (void)releaseSession:(NSUInteger)identifier;
 @end
