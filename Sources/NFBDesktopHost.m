@@ -139,17 +139,6 @@ BOOL NFBMovieDesktopParked(void) { return session && !session.restoring && sessi
 void NFBSetMovieDesktopParked(NSUInteger identifier, BOOL parked) {
     if (!NSThread.isMainThread || !session || session.restoring || !identifier || session.identifier!=identifier) return;
     NFBDesktopSession *active=session;
-    // Change only the standard tier that we still own. The movie host lease
-    // stays one tier above the desktop and restores its own original tier.
-    if (!active.moviePersistent && active.hostedWindowLevel==UIWindowLevelStatusBar+1 &&
-        active.window.windowLevel==active.hostedWindowLevel &&
-        active.originalWindowLevel<UIWindowLevelStatusBar-2 &&
-        active.anchor.window.windowLevel<UIWindowLevelStatusBar-3) {
-        active.hostedWindowLevel=UIWindowLevelStatusBar-2;
-        active.window.windowLevel=active.hostedWindowLevel;
-        NFBDebugLog(@"movie-status-tier: session=%lu desktop=%.1f video=%.1f",(unsigned long)identifier,
-            active.hostedWindowLevel,active.hostedWindowLevel+1);
-    }
     active.moviePersistent=YES;
     if (active.movieParked==parked) return;
     active.movieParked=parked;

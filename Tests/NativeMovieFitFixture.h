@@ -1,3 +1,4 @@
+#import "NFBStatusBand.h"
 #import "NFBNativeMovieFit.h"
 static BOOL fixtureFitKeyboard;
 BOOL NFBKeyboardVisible(void) { return fixtureFitKeyboard; }
@@ -45,6 +46,11 @@ static void NFBRunNativeFitTests(void) {
  CGRect lower=CGRectMake(0,300,335,544),area=CGRectMake(0,0,390,844);
  CGFloat safeTop=host.safeAreaInsets.top;
  for (UIWindow *w in host.windowScene.windows) if (!w.hidden) safeTop=MAX(safeTop,w.safeAreaInsets.top);
+ UIView *background=[[UIView alloc] initWithFrame:host.bounds];[host addSubview:background];
+ CGRect strip=NFBStatusBand(background,lower);
+ NFBCheck(CGRectGetMinY(strip)==0 && strip.size.width==host.bounds.size.width && strip.size.height>=47,@"status strip geometry");
+ NFBCheck(CGRectIsEmpty(NFBStatusBand(background,CGRectMake(0,10,100,100))),@"status strip must not intersect desktop");
+ [background removeFromSuperview];
  CGFloat parentTop=[video.superview convertPoint:CGPointMake(0,safeTop) fromView:host].y;
  for (int i=0;i<100;i++) {
   if (!NFBApplyNativeMovieFit(video,lower,area)) [NSException raise:@"Fit" format:@"native transaction refused"];

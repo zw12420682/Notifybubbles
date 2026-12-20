@@ -292,8 +292,7 @@ extern UIView *NFBDesktopSplitHitTest(UIWindow *, CGPoint, UIEvent *, BOOL *);
         Check(desktop.window.isKeyWindow,@"touch activation gives native desktop focus");
         NSUInteger retainedSession=NFBDesktopSessionIdentifier();
         UIView *retainedParent=desktop.superview;
-        Check(nativeWindow.windowLevel==UIWindowLevelStatusBar+1,@"before movie ownership desktop uses standard tier");
-        CGFloat hostedLevel=UIWindowLevelStatusBar-2;
+        CGFloat hostedLevel=nativeWindow.windowLevel;
         for (NSUInteger cycle=0;cycle<3;++cycle) {
             NFBSetMovieDesktopParked(retainedSession,YES);
             Check(NFBMovieDesktopParked() && NFBDesktopSplitActive(),@"park keeps movie desktop session alive");

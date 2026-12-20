@@ -1,3 +1,4 @@
+#import "NFBStatusBand.h"
 #import "NFBLayoutLogGate.h"
 #import "NFBWindowControls.h"
 #import "NFBNativeMovieFit.h"
@@ -572,7 +573,7 @@ BOOL NFBCloseCurrentSplit(void) {
 @end
 static NSMapTable<UIView *, NFBMovieRecord *> *movieRecords;
 @interface NFBMovieCutoutLayer : CAShapeLayer
-@property(nonatomic) CGRect cachedHole;
+@property(nonatomic) CGRect cachedHole, cachedStatusBand;
 @property(nonatomic) CGRect cachedBounds;
 @property(nonatomic) CGFloat cachedRadius;
 @end
@@ -1004,7 +1005,7 @@ BOOL NFBApplyMovieObservation(BOOL enabled, NFBOpenWindowObservation *observatio
             ![touchHosts containsObject:view.window]) [touchHosts addObject:view.window];
     }
     // The host is now above the desktop for native touch delivery. Its black
-    // backdrop must NOT rise over the hosted desktop pixels. Cut only that pane
+    // backdrop must NOT rise over the hosted desktop pixels. Cut the pane and native top band
     // out of the backdrop; keep the rest pure black and all layers noninteractive.
     UIView *desktopCutout = NFBDesktopIndependentAnchor() ?: movieDesktopAnchor;
     for (UIView *parent in movieBackdrops.keyEnumerator.allObjects) {
@@ -1019,7 +1020,8 @@ BOOL NFBApplyMovieObservation(BOOL enabled, NFBOpenWindowObservation *observatio
             radius = MIN(radius * scale, MIN(hole.size.width, hole.size.height) / 2);
             NFBMovieCutoutLayer *mask = [black.layer.mask isKindOfClass:NFBMovieCutoutLayer.class]
                 ? (NFBMovieCutoutLayer *)black.layer.mask : nil;
-            BOOL cutoutChanged = !mask || !CGRectEqualToRect(mask.cachedHole,hole) ||
+            CGRect band=(!moviePortrait && !NFBMovieDesktopParked()) ? NFBStatusBand(black,hole) : CGRectZero;
+            BOOL cutoutChanged = !mask || !CGRectEqualToRect(mask.cachedStatusBand,band) || !CGRectEqualToRect(mask.cachedHole,hole) ||
                 !CGRectEqualToRect(mask.cachedBounds,black.bounds) || fabs(mask.cachedRadius-radius)>0.001;
             if (cutoutChanged) {
                 if (!mask) mask = [NFBMovieCutoutLayer layer];
@@ -1027,6 +1029,9 @@ BOOL NFBApplyMovieObservation(BOOL enabled, NFBOpenWindowObservation *observatio
                 [path appendPath:[UIBezierPath bezierPathWithRoundedRect:hole cornerRadius:radius]];
                 [CATransaction begin]; [CATransaction setDisableActions:YES];
                 mask.frame = black.bounds; mask.fillRule = kCAFillRuleEvenOdd;
+                if (!CGRectIsEmpty(band)) [path appendPath:[UIBezierPath bezierPathWithRect:band]];
+                mask.cachedStatusBand=band;
+                NFBDebugLog(@"movie-status-band: host=%p band=%@ desktop=%@",parent.window,NSStringFromCGRect(band),NSStringFromCGRect(hole));
                 mask.path = path.CGPath; mask.fillColor = UIColor.blackColor.CGColor;
                 mask.cachedHole=hole; mask.cachedBounds=black.bounds; mask.cachedRadius=radius;
                 black.layer.mask = mask; [CATransaction commit];
