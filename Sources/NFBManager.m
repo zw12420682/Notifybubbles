@@ -1,3 +1,4 @@
+#import "NFBLayoutLogGate.h"
 #import "NFBRailScrolling.h"
 #import "NFBDesktopHost.h"
 #import "NFBHotspot.h"
@@ -561,6 +562,12 @@ static const CFTimeInterval kTickReconcileInterval = 2.0;
     [self.railStateStore scheduleMetric:metric after:NFBRailStateWriteDelay];
 }
 
+- (void)reloadMovieSizeOnly {
+    // Register intent immediately; coalesce only presentation, not gesture order.
+    CFPreferencesAppSynchronize(NFBDomain);
+    NFBConfigureMovieSize(NFBNumber(@"MovieSizePercent",100));
+    if (self.enabled && ![self isLocked]) [self setNeedsRefresh];
+}
 - (void)reloadPreferences {
     NSAssert(NSThread.isMainThread, @"UI must be on main thread");
     CFPreferencesAppSynchronize(NFBDomain);
@@ -2312,7 +2319,9 @@ static NSString *NFBFrontmostAppID(void) {
             bounds.size.width * 0.86, bounds.size.height * 0.86);
         if (self.validRailSplitFrameKnown && CGSizeEqualToSize(self.validRailRootSize, bounds.size))
             railReference = self.validRailSplitFrame;
-        NFBDebugLog(@"rail-transient: rejected diameter=%.2f split=%@ retained=%@",
+        static CGRect sampleA0,sampleB0; static double sampleTime0;
+        if (NFBDebugLoggingEnabled() && NFBLayoutLogDue(splitA,railReference,&sampleA0,&sampleB0,&sampleTime0))
+            NFBDebugLog(@"rail-transient: rejected diameter=%.2f split=%@ retained=%@",
             plan.diameter, NSStringFromCGRect(splitA), NSStringFromCGRect(railReference));
         plan = NFBPlanRail(bounds.size.width, bounds.size.height, planSafe, top, 48.0,
             NFBFloatingPosition, YES, railReference, YES, self.verticalPosition, collapse,
@@ -2339,7 +2348,9 @@ static NSString *NFBFrontmostAppID(void) {
         CGRectEqualToRect(splitA, self.validRailSplitFrame) && self.validRailSplitFrameKnown && isfinite(plan.toggleTop) && plan.toggleTop > 0 &&
         NFBSplitMetricsValid(plan.diameter, 0, bounds.size.width, bounds.size.width);
     if (splitNow && !movieActive && !validRailMeasurement) {
-        NFBDebugLog(@"rail-metric: rejected diameter=%.2f top=%.2f screen=%@ splitFrame=%@ cachedDiameter=%.2f cachedTop=%.2f measured=%d",
+        static CGRect sampleA1,sampleB1; static double sampleTime1;
+        if (NFBDebugLoggingEnabled() && NFBLayoutLogDue(splitA,bounds,&sampleA1,&sampleB1,&sampleTime1))
+            NFBDebugLog(@"rail-metric: rejected diameter=%.2f top=%.2f screen=%@ splitFrame=%@ cachedDiameter=%.2f cachedTop=%.2f measured=%d",
             plan.diameter, plan.toggleTop, NSStringFromCGSize(bounds.size), NSStringFromCGRect(splitA),
             self.splitRailDiameter, self.splitRailTop, self.splitRailMeasured);
     }

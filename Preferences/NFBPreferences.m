@@ -43,8 +43,9 @@
     CFPreferencesSetAppValue((__bridge CFStringRef)[specifier propertyForKey:@"key"],
         (__bridge CFPropertyListRef)value, CFSTR("local.notifybubbles"));
     CFPreferencesAppSynchronize(CFSTR("local.notifybubbles"));
+    BOOL movieSize=[[specifier propertyForKey:@"key"] isEqual:@"MovieSizePercent"];
     CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
-        CFSTR("local.notifybubbles/preferences.changed"), NULL, NULL, YES);
+        movieSize ? CFSTR("local.notifybubbles/movie-size.changed") : CFSTR("local.notifybubbles/preferences.changed"), NULL, NULL, YES);
 }
 - (void)chooseFavorites {
     [self.navigationController pushViewController:[[NFBFavoritesController alloc] initWithStyle:UITableViewStyleInsetGrouped] animated:YES];

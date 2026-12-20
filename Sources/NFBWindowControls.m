@@ -1,3 +1,4 @@
+#import "NFBLayoutLogGate.h"
 #import "NFBWindowControls.h"
 #import "NFBNativeMovieFit.h"
 #import "NFBSplitCoordinator.h"
@@ -860,11 +861,15 @@ BOOL NFBApplyMovieObservation(BOOL enabled, NFBOpenWindowObservation *observatio
                     // Native keyboard geometry can temporarily extend beyond
                     // screen. Never substitute the unrelated standard desktop.
                     lower=record.fitLowerFrame;
-                    NFBDebugLog(@"movie-fit: retained lower app=%@ rejected=%@ accepted=%@",
+                    static CGRect sampleA0,sampleB0; static double sampleTime0;
+                    if (NFBDebugLoggingEnabled() && NFBLayoutLogDue(keyboardLower,lower,&sampleA0,&sampleB0,&sampleTime0))
+                        NFBDebugLog(@"movie-fit: retained lower app=%@ rejected=%@ accepted=%@",
                         appOfWindow(moviePortrait),NSStringFromCGRect(keyboardLower),NSStringFromCGRect(lower));
                 } else {
                     record.fitLowerKnown=NO;
-                    NFBDebugLog(@"movie-fit: defer new lower app=%@ frame=%@",appOfWindow(moviePortrait),NSStringFromCGRect(keyboardLower));
+                    static CGRect sampleA1,sampleB1; static double sampleTime1;
+                    if (NFBDebugLoggingEnabled() && NFBLayoutLogDue(keyboardLower,area,&sampleA1,&sampleB1,&sampleTime1))
+                        NFBDebugLog(@"movie-fit: defer new lower app=%@ frame=%@",appOfWindow(moviePortrait),NSStringFromCGRect(keyboardLower));
                     continue; // No prior geometry for this identity: do not guess.
                 }
             }

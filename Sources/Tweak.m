@@ -108,9 +108,11 @@ static BOOL NFBHook(Class cls, NSString *name, const char *arguments, IMP replac
 static void NFBPreferencesChanged(CFNotificationCenterRef center, void *observer,
     CFStringRef name, const void *object, CFDictionaryRef info) {
     (void)center; (void)observer; (void)object; (void)info;
+    BOOL movieSize = CFEqual(name,CFSTR("local.notifybubbles/movie-size.changed"));
     BOOL clear = CFEqual(name, CFSTR("local.notifybubbles/clear"));
     BOOL arc = CFEqual(name, CFSTR("local.notifybubbles/arc-diagnostics"));
     NFBMain(^{
+        if (movieSize) { [[NFBManager shared] reloadMovieSizeOnly]; return; }
         if (arc) { NFBArmArcDiagnostics(); return; }
         if (clear) [[NFBManager shared] clear];
         else [[NFBManager shared] reloadPreferences];
@@ -135,6 +137,8 @@ static void NFBInstall(void) {
     BOOL remove = NFBHook(dispatcher, @"_didRemoveNotificationRequest:", "@", (IMP)replacedRemove, (IMP *)&originalRemove);
     NFBHook(dispatcher, @"removeNotificationSectionWithIdentifier:", "@", (IMP)replacedRemoveSection, (IMP *)&originalRemoveSection);
     NFBInfoLog(@"NotifyBubbles %@ feed=%d collection=%d withdraw=%d remove=%d", NFB_VERSION, feed, collection, withdraw, remove);
+    CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), NULL,
+        NFBPreferencesChanged, CFSTR("local.notifybubbles/movie-size.changed"), NULL, CFNotificationSuspensionBehaviorDeliverImmediately);
     CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), NULL,
         NFBPreferencesChanged, CFSTR("local.notifybubbles/preferences.changed"), NULL, CFNotificationSuspensionBehaviorDeliverImmediately);
     CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), NULL,

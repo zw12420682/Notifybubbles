@@ -5,5 +5,6 @@
 - (void)withdrawRequest:(id)request;
 - (void)removeSection:(NSString *)section;
 - (void)reloadPreferences;
+- (void)reloadMovieSizeOnly;
 - (void)clear;
 @end

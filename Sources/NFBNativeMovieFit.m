@@ -2,6 +2,7 @@
 #import "NFBCenteredFitPolicy.h"
 #import "NFBNativeFitOwnership.h"
 #import "NFBInterfaces.h"
+#import "NFBKeyboard.h"
 #import "NFBDebugLog.h"
 #import <objc/runtime.h>
 #ifndef NFB_NATIVE_FIT_TEST
@@ -15,6 +16,12 @@ extern void MSHookMessageEx(Class,SEL,IMP,IMP *);
 @property(nonatomic,weak) UIWindow *host;
 @property(nonatomic) NSInteger scene,container;
 @property(nonatomic) NSUInteger sizeRevision;
+@property(nonatomic) BOOL fitReady, keyboard;
+@property(nonatomic) CGRect fitArea, fitLower, fitUnit, fitBounds, hostBounds;
+@property(nonatomic) NSInteger resolved;
+@property(nonatomic) CGFloat safeY;
+@property(nonatomic) double requested;
+@property(nonatomic) CGAffineTransform appliedTransform;
 @property(nonatomic) CFTimeInterval lastReasonLog;
 @property(nonatomic) CGPoint originalCenter,appliedCenter;
 @property(nonatomic) CGAffineTransform originalTransform;
@@ -128,7 +135,6 @@ BOOL NFBApplyNativeMovieFit(UIView *view,CGRect lower,CGRect area) {
         if (!target.valid) return lease!=nil;
         double baselineBottom=target.y+target.height/2;
         target.scale*=NFBMovieSizeFactor;
-        target.width*=NFBMovieSizeFactor;target.height*=NFBMovieSizeFactor;
         if (!NFBFitLeases) NFBFitLeases=[NSMapTable weakToStrongObjectsMapTable];
         if (!lease) {
             lease=[NFBNativeMovieLease new];lease.parent=view.superview;lease.host=host;
@@ -151,35 +157,45 @@ BOOL NFBApplyNativeMovieFit(UIView *view,CGRect lower,CGRect area) {
             [NFBFitManual removeObjectForKey:view];
             NFBDebugLog(@"native-fit-reapply: target=%p revision=%lu",view,(unsigned long)NFBMovieSizeRevision);
         }
-        if (!NFBNativeFitCanApply(&state,NFBFitScale(view),NO)) {
+        double current=NFBFitScale(view);
+        if (!NFBNativeFitCanApply(&state,current,NO)) {
             lease.ownership=state;[NFBFitManual setObject:@(NFBMovieSizeRevision) forKey:view];
             NFBDebugLog(@"native-fit-yielded: target=%p reason=scale-changed current=%.5f previous=%.5f",view,NFBFitScale(view),state.applied);
             return YES;
         }
-        // Compare requested scale to the last native result too: a native clamp
-        // need not restart full layout on every identical observation.
-        BOOL changed=!NFBNativeFitSameScale(NFBFitScale(view),target.scale);
-        if (changed || !state.owns || !CGAffineTransformIsIdentity(view.transform)) NFBFitRefresh(view,target.scale);
-        NFBNativeFitCommit(&state,NFBFitScale(view));lease.ownership=state;
-        CGRect actual=[view convertRect:view.bounds toView:view.superview];
-        double room=lower.origin.y-4-safe.y;
-        // Native minimum scale may exceed available area: external correction
-        // can only SHRINK, never enlarge. The native content mapping stays owned.
-        double shrink=NFBMovieSizeFactor>1 ? 1 : fmin(1,fmin(area.size.width/MAX(1,actual.size.width),room/MAX(1,actual.size.height)));
-        if (shrink<=0 || !isfinite(shrink)) return YES;
-        if (shrink<0.999) view.transform=CGAffineTransformScale(view.transform,shrink,shrink);
-        { // Every slider value uses the same absolute 100 percent bottom.
-            // Use post-native-clamp rendered height, not requested scale or the
-            // previous slider value. Same absolute100% anchor on every pass.
-            CGRect rendered=[view convertRect:view.bounds toView:view.superview];
-            view.center=CGPointMake(target.x,target.y);
-            rendered=[view convertRect:view.bounds toView:view.superview];
-            CGPoint anchored=view.center;
-            anchored.y+=baselineBottom-CGRectGetMaxY(rendered);
-            view.center=anchored;
+        // A clamped result is stable only within its exact layout context.
+        BOOL keyboard=NFBKeyboardVisible();
+        BOOL reuse=lease.fitReady && !reapply && state.owns && current==state.applied &&
+            target.scale==lease.requested && lease.keyboard==keyboard && lease.safeY==safe.y &&
+            lease.resolved==resolved && CGRectEqualToRect(lease.fitUnit,unit) &&
+            CGRectEqualToRect(lease.fitArea,area) && CGRectEqualToRect(lease.fitLower,lower) &&
+            CGRectEqualToRect(lease.hostBounds,host.bounds) && CGRectEqualToRect(lease.fitBounds,view.bounds) &&
+            CGAffineTransformEqualToTransform(lease.appliedTransform,view.transform);
+        if (reuse && CGPointEqualToPoint(view.center,lease.appliedCenter)) return YES;
+        lease.fitReady=NO;
+        double shrink=1;
+        if (!reuse) {
+            NFBFitRefresh(view,target.scale);
+            double applied=NFBFitScale(view);
+            if (!NFBNativeFitScaleValid(applied)) return YES;
+            NFBNativeFitCommit(&state,applied);lease.ownership=state;
+            CGRect actual=[view convertRect:view.bounds toView:view.superview];
+            double room=lower.origin.y-4-safe.y;
+            shrink=NFBMovieSizeFactor>1 ? 1 : fmin(1,fmin(area.size.width/MAX(1,actual.size.width),room/MAX(1,actual.size.height)));
+            if (shrink<=0 || !isfinite(shrink)) return YES;
+            if (shrink<0.999) view.transform=CGAffineTransformScale(view.transform,shrink,shrink);
         }
+        CGRect rendered=[view convertRect:view.bounds toView:view.superview];
+        if (CGRectIsEmpty(rendered) || !isfinite(CGRectGetMaxY(rendered))) return YES;
+        CGPoint anchored=CGPointMake(target.x,view.center.y+baselineBottom-CGRectGetMaxY(rendered));
+        if (!isfinite(anchored.y)) return YES;
+        if (fabs(view.center.x-anchored.x)>.001 || fabs(view.center.y-anchored.y)>.001) view.center=anchored;
         lease.appliedCenter=view.center;
-        if (changed || !state.owns)
+        lease.requested=target.scale;lease.fitBounds=view.bounds;lease.hostBounds=host.bounds;
+        lease.fitArea=area;lease.fitLower=lower;lease.fitUnit=unit;lease.safeY=safe.y;
+        lease.keyboard=keyboard;lease.resolved=resolved;lease.appliedTransform=view.transform;
+        lease.fitReady=YES;
+        if (!reuse)
             NFBDebugLog(@"native-movie-fit: target=%p percent=%.0f requested=%.5f applied=%.5f unit=%.1fx%.1f safeTop=%.1f lowerTop=%.1f area=%@ bounds=%@ center=%@ shrink=%.5f",view,NFBMovieSizeFactor*100,target.scale,NFBFitScale(view),uw,uh,safe.y,lower.origin.y,NSStringFromCGRect(area),NSStringFromCGRect(view.bounds),NSStringFromCGPoint(view.center),shrink);
         return YES;
     } @catch (NSException *error) { NFBErrorLog(@"native-movie-fit: %@",error.name);return NFBNativeMovieFitCaptured(view); }

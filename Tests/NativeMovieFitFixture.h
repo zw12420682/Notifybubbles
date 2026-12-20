@@ -1,5 +1,9 @@
 #import "NFBNativeMovieFit.h"
+static BOOL fixtureFitKeyboard;
+BOOL NFBKeyboardVisible(void) { return fixtureFitKeyboard; }
 @interface FloatingAppWindow : UIView
+@property(nonatomic) NSUInteger refreshCount, centerWrites;
+@property(nonatomic) BOOL simulateClamp;
 @property(nonatomic) double visualScale;
 - (CGRect)fixedVirtualSceneFrame;
 - (NSInteger)sceneOrientation;
@@ -16,7 +20,10 @@
 - (NSInteger)sceneOrientation { return 3; }
 - (NSInteger)containerOrientation { return 1; }
 - (NSInteger)resolvedSceneOrientation { return 3; }
+- (void)setCenter:(CGPoint)c { self.centerWrites++; [super setCenter:c]; }
 - (void)refreshScaleLayoutForCurrentVisualScale {
+ self.refreshCount++;
+ if (self.simulateClamp) self.visualScale=MIN(.56277,self.visualScale);
  self.transform=CGAffineTransformIdentity;
  self.bounds=CGRectMake(0,0,693*self.visualScale,390*self.visualScale);
 }
@@ -94,5 +101,18 @@ static void NFBRunNativeFitTests(void) {
  NFBEndNativeMovieFit(video);NFBConfigureMovieSize(70);NFBApplyNativeMovieFit(video,lower,area);
  NFBCheck(fabs(video.visualScale-fullScale*.7)<.001,@"ended lease blocks newer setting");
  NFBEndNativeMovieFit(video);NFBCheck(fabs(video.visualScale-.53)<.001,@"lost manual baseline");
+ video.simulateClamp=YES;NFBConfigureMovieSize(150);
+ NFBApplyNativeMovieFit(video,lower,area);
+ NSUInteger calls=video.refreshCount,writes=video.centerWrites;
+ for(int i=0;i<100;i++) NFBApplyNativeMovieFit(video,lower,area);
+ NFBCheck(video.refreshCount==calls && video.centerWrites==writes,@"stable clamp did redundant work");
+ video.center=CGPointMake(180,100);writes=video.centerWrites;
+ NFBApplyNativeMovieFit(video,lower,area);
+ NFBCheck(video.refreshCount==calls && video.centerWrites==writes+1 && fabs(CGRectGetMaxY(video.frame)-baselineBottom)<.01,@"center-only correction");
+ video.bounds=CGRectMake(0,0,250,140);NFBApplyNativeMovieFit(video,lower,area);
+ NFBCheck(video.refreshCount==calls+1,@"native bounds rewrite ignored");
+ fixtureFitKeyboard=YES;NFBApplyNativeMovieFit(video,lower,area);
+ NFBCheck(video.refreshCount==calls+2,@"keyboard transition ignored");
+ fixtureFitKeyboard=NO;NFBEndNativeMovieFit(video);
  host.hidden=YES;
 }
