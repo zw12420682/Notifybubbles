@@ -98,6 +98,42 @@ static void NFBDesktopTestCheckpoint(NSUInteger point) {
 #define NFBDesktopTestCheckpoint(point) ((void)0)
 #endif
 
+// Observe structural metadata only: no window activation, snapshots, labels or reparenting.
+static void NFBTraceNativeBar(NSString *phase, NSUInteger identifier, UIView *desktop) {
+    if (!NFBDebugLoggingEnabled() || !NSThread.isMainThread) return;
+    @try {
+        NSUInteger visited=0, hits=0, windows=0;
+        for (UIWindow *window in NFBDesktopWindows()) {
+            if (++windows>40 || hits>=32) break;
+            UIStatusBarManager *manager=window.windowScene.statusBarManager;
+            if (window==desktop.window || window.isKeyWindow || [NSStringFromClass(window.class) containsString:@"StatusBar"])
+                NFBDebugLog(@"native-status: %@ session=%lu window=%@ key=%d level=%.1f windowHidden=%d manager=%d hidden=%d barFrame=%@",phase,(unsigned long)identifier,NSStringFromClass(window.class),window.isKeyWindow,window.windowLevel,window.hidden,manager!=nil,manager.statusBarHidden,NSStringFromCGRect(manager.statusBarFrame));
+            NSMutableArray<UIView *> *queue=[NSMutableArray arrayWithObject:window];
+            for (NSUInteger i=0;i<queue.count && hits<32;i++) {
+                UIView *v=queue[i]; visited++;
+                NSString *name=NSStringFromClass(v.class);
+                if ([name rangeOfString:@"StatusBar" options:NSCaseInsensitiveSearch].location!=NSNotFound) {
+                    UIView *blocked=nil;
+                    for (UIView *p=v;p;p=p.superview) if (p.hidden || p.alpha<0.01 || p.layer.hidden || p.layer.opacity<0.01) { blocked=p; break; }
+                    NFBDebugLog(@"native-status: %@ session=%lu view=%@ parent=%@ window=%@ level=%.1f frame=%@ blockedBy=%@ inDesktop=%d",phase,(unsigned long)identifier,name,NSStringFromClass(v.superview.class),NSStringFromClass(window.class),window.windowLevel,NSStringFromCGRect([v convertRect:v.bounds toView:window]),NSStringFromClass(blocked.class),[v isDescendantOfView:desktop]);
+                    hits++;
+                }
+                for (UIView *child in v.subviews) { if (queue.count>=160) break; [queue addObject:child]; }
+            }
+        }
+        NFBDebugLog(@"native-status: %@ session=%lu visited=%lu candidates=%lu",phase,(unsigned long)identifier,(unsigned long)visited,(unsigned long)hits);
+    } @catch (__unused NSException *error) { NFBDebugLog(@"native-status: sample unavailable"); }
+}
+static void NFBTraceSettledNativeBar(NFBDesktopSession *active, NSString *phase) {
+    if (!NFBDebugLoggingEnabled()) return;
+    __weak NFBDesktopSession *weak=active;
+    BOOL parked=active.movieParked;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(.45*NSEC_PER_SEC)),dispatch_get_main_queue(),^{
+        NFBDesktopSession *sample=weak;
+        if (sample && sample==session && !sample.restoring && sample.movieParked==parked)
+            NFBTraceNativeBar(phase,sample.identifier,sample.desktop);
+    });
+}
 NSUInteger NFBDesktopSessionIdentifier(void) { return session && !session.restoring ? session.identifier : 0; }
 BOOL NFBMovieDesktopParked(void) { return session && !session.restoring && session.movieParked; }
 void NFBSetMovieDesktopParked(NSUInteger identifier, BOOL parked) {
@@ -106,6 +142,7 @@ void NFBSetMovieDesktopParked(NSUInteger identifier, BOOL parked) {
     active.moviePersistent=YES;
     if (active.movieParked==parked) return;
     active.movieParked=parked;
+    NFBTraceNativeBar(parked ? @"app-before" : @"desktop-before-resume",identifier,active.desktop);
     if (parked) {
         [NFBMovieHostLease() releaseSession:identifier];
         active.widgetRefreshCancelled=YES;
@@ -155,6 +192,7 @@ void NFBSetMovieDesktopParked(NSUInteger identifier, BOOL parked) {
             active.panel.hidden=NO; active.panel.userInteractionEnabled=YES;
         }];
     }
+    NFBTraceSettledNativeBar(active,parked ? @"app-settled" : @"desktop-resumed");
     NFBDebugLog(@"movie-desktop: session=%lu parked=%d",(unsigned long)identifier,parked);
     NFBDebugLog(@"movie-desktop: host level=%.1f original=%.1f hosted=%.1f key=%d",
         active.window.windowLevel,active.originalWindowLevel,active.hostedWindowLevel,active.window.isKeyWindow);
@@ -1342,6 +1380,7 @@ BOOL NFBShowDesktopInSplit(UIView *anchor) {
     @try {
         UIView *desktop = NFBDesktopSource(anchor);
         if (!desktop) return NFBDesktopFail(@"没有找到已加载的系统桌面视图");
+        NFBTraceNativeBar(@"native-before-transfer",next.identifier,desktop);
         if (NFBDebugLoggingEnabled()) NFBWidgetWatchSample("before-transfer");
         if (NFBDebugLoggingEnabled()) {
             NFBDebugLog(@"desktop-widget: before-transfer desktop=%p parent=%@ window=%p",
@@ -1436,6 +1475,7 @@ BOOL NFBShowDesktopInSplit(UIView *anchor) {
         window.alpha = 1; window.userInteractionEnabled = YES; window.hidden = NO;
         [window bringSubviewToFront:panel];
         [next activateDesktop];
+        NFBTraceSettledNativeBar(next,@"desktop-transferred");
         NFBDesktopTestCheckpoint(3); // Window/focus leased: restore every captured property.
         NFBDebugLog(@"desktop-widget: open startedHome=%d appearanceOwner=system corner=%.2f desktop=%@ bounds=%@",
             next.startedHome, panel.layer.cornerRadius,
