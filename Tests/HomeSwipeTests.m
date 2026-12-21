@@ -12,6 +12,8 @@ static NFBWindowState *fixtureState;
 static BOOL locked, hostedTest, parkedTest;
 BOOL NFBDesktopSplitActive(void) { return hostedTest; }
 BOOL NFBMovieDesktopParked(void) { return parkedTest; }
+static NSUInteger desktopEvents;
+void NFBDesktopPullEvent(NSUInteger phase,UIPanGestureRecognizer *pan) { (void)phase;(void)pan;desktopEvents++; }
 void NFBTraceDesktopPull(NSUInteger phase,double distance) { (void)phase;(void)distance; }
 void MSHookMessageEx(Class cls, SEL selector, IMP replacement, IMP *original) {
     *original = method_setImplementation(class_getInstanceMethod(cls,selector),replacement); ++hookCount;
@@ -193,9 +195,11 @@ static void NFBRunHomeSwipeTests(UIWindow *host) {
     hostedTest=YES;
     NFBTestPhase(manager,pan,0); NFBTestPhase(manager,pan,1); NFBTestPhase(manager,pan,2);
     NFBCheck(originalCalls==originals+3 && closeCalls==closed,@"desktop forwards complete system stream despite stale target");
+    NFBCheck(desktopEvents==3,@"desktop events must work without debug logging");
     parkedTest=YES;
     NFBTestPhase(manager,pan,0); NFBTestPhase(manager,pan,2);
     NFBCheck(originalCalls==originals+3 && closeCalls==closed+1,@"lower app orange action preserved");
+    NFBCheck(desktopEvents==3,@"parked desktop must not arm switcher");
     hostedTest=NO;parkedTest=NO;
     NFBCheck([fixtureState.frontApp isEqualToString:@"test.A"],@"underlying A identity preserved");
 }

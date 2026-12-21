@@ -4,7 +4,18 @@
 #include "NFBTransitionPolicy.h"
 #include <assert.h>
 #include <stdio.h>
+#include "NFBDesktopPullPolicy.h"
 int main(void) {
+    NFBDesktopPullIntent pull={0};
+    assert(!NFBAllowSwitcher(pull,1,false,true));
+    NFBRecordDesktopPull(&pull,1,1,40,1);assert(!pull.up);
+    NFBRecordDesktopPull(&pull,0,2,1,15);assert(!NFBAllowSwitcher(pull,2,false,true));
+    NFBRecordDesktopPull(&pull,1,2.1,45,1);assert(NFBAllowSwitcher(pull,2.2,false,true));
+    assert(!NFBAllowSwitcher(pull,2.2,false,false));
+    NFBRecordDesktopPull(&pull,3,2.3,45,1);assert(!NFBAllowSwitcher(pull,2.3,false,true));
+    NFBRecordDesktopPull(&pull,0,3,10,0);NFBRecordDesktopPull(&pull,2,3.2,100,1);
+    assert(NFBAllowSwitcher(pull,3.4,false,true));assert(!NFBAllowSwitcher(pull,4,false,true));
+    assert(NFBAllowSwitcher(pull,10,true,true));assert(!NFBAllowSwitcher(pull,10,true,false));
     assert(fabs(NFBDesktopScale(390,844,195,422)-0.5)<1e-9);
     assert(fabs(NFBDesktopScale(390,844,250,422)-0.5)<1e-9);
     assert(fabs(NFBDesktopScale(390,844,195,600)-0.5)<1e-9);

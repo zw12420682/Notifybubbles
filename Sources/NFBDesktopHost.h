@@ -4,6 +4,7 @@
 BOOL NFBShowDesktopInSplit(UIView *anchor);
 BOOL NFBDesktopSplitActive(void);
 BOOL NFBDesktopSwitcherVisible(void);
+void NFBDesktopPullEvent(NSUInteger phase, UIPanGestureRecognizer *pan);
 void NFBTraceDesktopPull(NSUInteger phase, double distance);
 // Read the committed pane radius, not a later portrait measurement.
 CGFloat NFBDesktopSplitCornerRadius(void);

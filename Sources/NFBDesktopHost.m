@@ -1,4 +1,5 @@
 #import "NFBDesktopHost.h"
+#import "NFBDesktopPullPolicy.h"
 #ifndef NFB_DESKTOP_SIM_TEST
 #import "NFBWidgetDetachTrace.h"
 #endif
@@ -46,6 +47,8 @@ typedef NS_ENUM(NSUInteger, NFBDesktopMutationPhase) {
 @property(nonatomic, strong) UIVisualEffectView *backgroundFrost;
 @property(nonatomic) BOOL hostedFrostHidden;
 @property(nonatomic) BOOL switcherFront;
+@property(nonatomic) NFBDesktopPullIntent pullIntent;
+@property(nonatomic,weak) UIPanGestureRecognizer *desktopPan;
 @property(nonatomic) CGFloat switcherTier;
 @property(nonatomic,strong) UIView *movieStatusBlack;
 @property(nonatomic) NSUInteger wallpaperCount;
@@ -140,12 +143,24 @@ static void NFBTraceSettledNativeBar(NFBDesktopSession *active, NSString *phase)
 }
 NSUInteger NFBDesktopSessionIdentifier(void) { return session && !session.restoring ? session.identifier : 0; }
 BOOL NFBMovieDesktopParked(void) { return session && !session.restoring && session.movieParked; }
+static void NFBEndSwitcherHandoff(NFBDesktopSession *active) {
+    active.pullIntent=(NFBDesktopPullIntent){0};active.desktopPan=nil;
+    if (!active.switcherFront) return;
+    active.switcherFront=NO;
+    if (active.window.windowLevel==active.switcherTier) {
+        active.window.windowLevel=active.hostedWindowLevel;
+        [NFBMovieHostLease() followDesktopTier:active.identifier];
+    }
+    NFBDebugLog(@"desktop-switcher: exit session=%lu desktop=%.1f",(unsigned long)active.identifier,active.window.windowLevel);
+    [NSNotificationCenter.defaultCenter postNotificationName:@"NFBDesktopSwitcherChanged" object:nil];
+}
 void NFBSetMovieDesktopParked(NSUInteger identifier, BOOL parked) {
     if (!NSThread.isMainThread || !session || session.restoring || !identifier || session.identifier!=identifier) return;
     NFBDesktopSession *active=session;
     active.moviePersistent=YES;
     if (active.movieParked==parked) return;
     active.movieParked=parked;
+    if (parked) NFBEndSwitcherHandoff(active);
     if (parked) { [active.movieStatusBlack removeFromSuperview];active.movieStatusBlack=nil; }
     NFBTraceNativeBar(parked ? @"app-before" : @"desktop-before-resume",identifier,active.desktop);
     if (parked) {
@@ -760,6 +775,20 @@ static NSArray<UIWindow *> *NFBDesktopWindows(void) {
 #pragma clang diagnostic pop
     return windows.array;
 }
+void NFBDesktopPullEvent(NSUInteger phase, UIPanGestureRecognizer *pan) {
+    NFBDesktopSession *active=session;
+    if (!NSThread.isMainThread || !active || active.restoring || active.movieParked || !pan) return;
+    if (phase==0) {
+        if (!pan.view || pan.state!=UIGestureRecognizerStateBegan) return;
+        active.desktopPan=pan;
+    } else if (pan!=active.desktopPan) return;
+    if (phase==3) { NFBEndSwitcherHandoff(active);return; }
+    CGPoint delta=[pan translationInView:pan.view];
+    NFBDesktopPullIntent intent=active.pullIntent;
+    NFBRecordDesktopPull(&intent,(unsigned)phase,CACurrentMediaTime(),-delta.y,delta.x);
+    active.pullIntent=intent;
+    if (phase==2) active.desktopPan=nil;
+}
 void NFBTraceDesktopPull(NSUInteger phase, double distance) {
     if (!NFBDebugLoggingEnabled() || !session || session.movieParked || session.restoring) return;
     NSUInteger identifier=session.identifier;
@@ -913,7 +942,8 @@ static NSArray<NSLayoutConstraint *> *NFBDesktopExternalConstraints(UIView *desk
 }
 BOOL NFBDesktopSwitcherVisible(void) { return session.switcherFront; }
 static BOOL NFBFollowSwitcher(NFBDesktopSession *active) {
-    if (active.movieParked || !active.window.windowScene) return NO;
+    if (active.movieParked || !active.window.windowScene) { NFBEndSwitcherHandoff(active);return NO; }
+    if (!NFBAllowSwitcher(active.pullIntent,CACurrentMediaTime(),active.switcherFront,true)) return NO;
     UIWindow *front=nil;
     for (UIWindow *w in active.window.windowScene.windows) {
         if ([NSStringFromClass(w.class) isEqualToString:@"SBMainSwitcherWindow"] &&
@@ -929,12 +959,7 @@ static BOOL NFBFollowSwitcher(NFBDesktopSession *active) {
         [NFBMovieHostLease() followDesktopTier:active.identifier];
         NFBDebugLog(@"desktop-switcher: enter session=%lu desktop=%.1f switcher=%.1f",(unsigned long)active.identifier,active.window.windowLevel,front.windowLevel);
     } else if (!front && active.switcherFront) {
-        active.switcherFront=NO;
-        if (active.window.windowLevel==active.switcherTier) {
-            active.window.windowLevel=active.hostedWindowLevel;
-            [NFBMovieHostLease() followDesktopTier:active.identifier];
-        }
-        NFBDebugLog(@"desktop-switcher: exit session=%lu desktop=%.1f",(unsigned long)active.identifier,active.window.windowLevel);
+        NFBEndSwitcherHandoff(active);return NO;
     } else return active.switcherFront;
     [NSNotificationCenter.defaultCenter postNotificationName:@"NFBDesktopSwitcherChanged" object:nil];
     return active.switcherFront;
@@ -1520,7 +1545,7 @@ BOOL NFBShowDesktopInSplit(UIView *anchor) {
         next.originalWindowColor = window.backgroundColor;
         next.originalWindowOpaque = window.opaque;
         for (UIWindow *candidate in NFBDesktopWindows())
-            if (candidate.isKeyWindow) { next.previousKeyWindow = candidate; break; }
+            if (candidate.isKeyWindow && ![NSStringFromClass(candidate.class) isEqualToString:@"SBMainSwitcherWindow"]) { next.previousKeyWindow = candidate; break; }
         // No new UIWindow or scene; do not replace the native root controller.
         UIView *panel = [[UIView alloc] initWithFrame:CGRectZero];
         panel.backgroundColor = UIColor.secondarySystemBackgroundColor;

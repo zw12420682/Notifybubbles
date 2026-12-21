@@ -109,6 +109,14 @@ static void NFBHomeSwipePull(id manager, SEL command, id tongue, double distance
         objc_setAssociatedObject(manager, &NFBHomeSwipeSessionKey, session, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
     if (!session || session.tongue != tongue) {
+        if (NFBHomeSwipeEnabled && NFBDesktopSplitActive() && !NFBMovieDesktopParked()) {
+            @try {
+                id pan=NFBGet(tongue,@"edgePullGestureRecognizer");
+                if (tongue==NFBGet(manager,@"deckGrabberTongue") && [pan isKindOfClass:UIPanGestureRecognizer.class] &&
+                    pan==NFBGet(manager,@"homeGestureBottomEdgeRecognizer") && NFBHomeSwipeUnlocked())
+                    NFBDesktopPullEvent(phase,pan);
+            } @catch (__unused NSException *error) {}
+        }
         if (NFBDebugLoggingEnabled() && NFBDesktopSplitActive() && !NFBMovieDesktopParked()) {
             @try { NFBTraceDesktopPull(phase,distance); } @catch (__unused NSException *error) {}
         }
