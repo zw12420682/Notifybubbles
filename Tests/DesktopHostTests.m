@@ -67,6 +67,13 @@ static BOOL openAccepted=YES;
 static NSString *submittedBundle;
 BOOL NFBOpenTrollApp(NSString *bundle) { submittedBundle=bundle; return openAccepted; }
 // A small fixture models a floating app sharing the desktop's native window.
+extern BOOL NFBTestLowerCover(BOOL show);
+extern NSString *NFBTestCardBundle(id layout);
+@interface NFBCardFixture : NSObject
+@property(nonatomic,copy) NSArray *allItems;
+@property(nonatomic,copy) NSString *bundleIdentifier;
+@end
+@implementation NFBCardFixture @end
 @interface DesktopMovieFloatingFixture : UIView @end
 @implementation DesktopMovieFloatingFixture @end
 static BOOL movieFixtureEnabled;
@@ -292,6 +299,11 @@ extern UIView *NFBDesktopSplitHitTest(UIWindow *, CGPoint, UIEvent *, BOOL *);
         [movie removeFromSuperview]; movieFixtureEnabled=NO;
         Check([desktop.window hitTest:CGPointMake(1,1) withEvent:nil]==nil,@"empty space still passes through");
         Check(desktop.window.isKeyWindow,@"touch activation gives native desktop focus");
+        NFBCardFixture *card=[NFBCardFixture new], *item=[NFBCardFixture new], *other=[NFBCardFixture new];
+        item.bundleIdentifier=@"test.lower"; other.bundleIdentifier=@"test.other";
+        card.allItems=@[item];Check([NFBTestCardBundle(card) isEqual:@"test.lower"],@"single app card");
+        card.allItems=@[item,other];Check(!NFBTestCardBundle(card),@"ambiguous card rejected");
+        Check(NFBTestLowerCover(YES) && NFBTestLowerCover(NO),@"bottom cover placement and teardown");
         NSUInteger retainedSession=NFBDesktopSessionIdentifier();
         UIView *retainedParent=desktop.superview;
         UIVisualEffectView *testFrost=nil;

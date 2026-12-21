@@ -47,6 +47,12 @@ typedef NS_ENUM(NSUInteger, NFBDesktopMutationPhase) {
 @property(nonatomic, strong) UIVisualEffectView *backgroundFrost;
 @property(nonatomic) BOOL hostedFrostHidden;
 @property(nonatomic) BOOL switcherFront;
+@property(nonatomic,strong) UIView *lowerCover;
+@property(nonatomic,weak) UIView *switcherUpper;
+@property(nonatomic,weak) UIWindow *switcherWindow;
+@property(nonatomic,copy) NSString *cardRequest;
+@property(nonatomic) CFTimeInterval cardDeadline;
+@property(nonatomic) NSUInteger cardOperation;
 @property(nonatomic) NFBDesktopPullIntent pullIntent;
 @property(nonatomic,weak) UIPanGestureRecognizer *desktopPan;
 @property(nonatomic) CGFloat switcherTier;
@@ -152,8 +158,109 @@ static void NFBTraceSettledNativeBar(NFBDesktopSession *active, NSString *phase)
 }
 NSUInteger NFBDesktopSessionIdentifier(void) { return session && !session.restoring ? session.identifier : 0; }
 BOOL NFBMovieDesktopParked(void) { return session && !session.restoring && session.movieParked; }
+static BOOL NFBDesktopLocked(void);
+static void NFBSetLowerCover(NFBDesktopSession *active, BOOL show) {
+    if (!show) {
+        [active.lowerCover removeFromSuperview]; active.lowerCover=nil;return;
+    }
+    UIWindow *host=active.window;
+    CGFloat start=CGRectGetMinY(active.panelFrame);
+    if (!host || !isfinite(start) || start<=0 || start>=CGRectGetMaxY(host.bounds)) return;
+    UIView *cover=[[UIView alloc] initWithFrame:CGRectMake(CGRectGetMinX(host.bounds),start,host.bounds.size.width,CGRectGetMaxY(host.bounds)-start)];
+    cover.userInteractionEnabled=NO;cover.accessibilityElementsHidden=YES;
+    cover.backgroundColor=UIColor.blackColor;
+    active.lowerCover=cover;[host addSubview:cover];
+}
+static NSString *NFBCardApp(id layout) {
+    id items=NFBCheckedObject(layout,@"allItems");
+    if (![items isKindOfClass:NSArray.class] && ![items isKindOfClass:NSSet.class] && ![items isKindOfClass:NSOrderedSet.class]) {
+        id map=NFBCheckedObject(layout,@"rolesToLayoutItemsMap");
+        items=[map isKindOfClass:NSDictionary.class] ? [map allValues] : nil;
+    }
+    NSMutableSet *apps=[NSMutableSet set];
+    for (id item in items) {
+        id bundle=NFBCheckedObject(item,@"bundleIdentifier");
+        if (![bundle isKindOfClass:NSString.class] || ![bundle length] || NFBIsSystemDesktop(bundle)) return nil;
+        [apps addObject:bundle];
+    }
+    return apps.count==1 ? apps.anyObject : nil;
+}
+#ifndef NFB_DESKTOP_SIM_TEST
+static void (*NFBOriginalCardTap)(id,SEL,id);
+static BOOL NFBDismissNativeCards(void) {
+    SEL dismiss=NSSelectorFromString(@"dismissMainSwitcherNoninteractivelyAnimated:");
+    for (NSString *name in @[@"SBMainSwitcherControllerCoordinator",@"SBMainSwitcherViewController"]) {
+        Class c=NSClassFromString(name);
+        id owner=NFBCheckedObject(c,@"sharedInstanceIfExists") ?: NFBCheckedObject(c,@"sharedInstance");
+        NSMethodSignature *sig=NFBSignature(owner,dismiss);
+        if (sig.numberOfArguments!=3 || strcmp(sig.methodReturnType,@encode(BOOL)) || strcmp([sig getArgumentTypeAtIndex:2],@encode(BOOL))) continue;
+        return ((BOOL(*)(id,SEL,BOOL))objc_msgSend)(owner,dismiss,YES);
+    }
+    return NO;
+}
+static void NFBMovieCardTap(id object, SEL cmd, id gesture) {
+    NFBDesktopSession *active=session;
+    if (!NSThread.isMainThread || !active.switcherFront || !active.moviePersistent || active.movieParked || active.restoring ||
+        ![object isKindOfClass:UIView.class] || [(UIView *)object window]!=active.switcherWindow) {
+        NFBOriginalCardTap(object,cmd,gesture);return;
+    }
+    @try {
+        if (NFBDesktopLocked() || active.pendingApp.length || active.cardRequest.length) return;
+        if ([gesture isKindOfClass:UIGestureRecognizer.class] && [(UIGestureRecognizer *)gesture state]!=UIGestureRecognizerStateEnded) return;
+        NSString *app=NFBCardApp(NFBCheckedObject(object,@"appLayout"));
+        UIView *video=active.switcherUpper;
+        NSString *upper=NFBCheckedObject(video,@"bundleID");
+        if (!app.length || !video.window || ![upper isKindOfClass:NSString.class] || !upper.length || [upper isEqual:app]) {
+            NFBDebugLog(@"switcher-lower: skip ambiguous or upper card");return;
+        }
+        active.cardRequest=app;active.cardDeadline=CACurrentMediaTime()+2;
+        active.cardOperation=NFBSplitCoordinator.shared.operationEpoch;
+        BOOL accepted=NFBDismissNativeCards();
+        NFBDebugLog(@"switcher-lower: selected=%@ dismiss=%d",app,accepted);
+        if (!accepted) active.cardRequest=nil;
+    } @catch (__unused NSException *error) { active.cardRequest=nil;NFBErrorLog(@"switcher-lower: card request failed"); }
+}
+static void NFBInstallMovieCardTap(void) {
+    if (NFBOriginalCardTap) return;
+    Class cls=NSClassFromString(@"SBFluidSwitcherItemContainer");
+    SEL sel=NSSelectorFromString(@"_handlePageViewTap:");
+    Method method=class_getInstanceMethod(cls,sel);
+    NSMethodSignature *sig=method ? [NSMethodSignature signatureWithObjCTypes:method_getTypeEncoding(method)] : nil;
+    if (sig.numberOfArguments!=3 || strcmp(sig.methodReturnType,@encode(void)) || strcmp([sig getArgumentTypeAtIndex:2],@encode(id))) {
+        NFBErrorLog(@"switcher-lower: incompatible card tap");return;
+    }
+    class_addMethod(cls,sel,method_getImplementation(method),method_getTypeEncoding(method));
+    MSHookMessageEx(cls,sel,(IMP)NFBMovieCardTap,(IMP *)&NFBOriginalCardTap);
+    NFBDebugLog(@"switcher-lower: installed=%d",NFBOriginalCardTap!=NULL);
+}
+#endif
+static void NFBSubmitLowerCard(NFBDesktopSession *active, NSString *bundle) {
+    if (!bundle.length || session!=active || active.restoring || active.movieParked || active.switcherFront ||
+        !active.moviePersistent || active.pendingApp.length || NFBDesktopLocked() ||
+        CACurrentMediaTime()>active.cardDeadline || active.cardOperation!=NFBSplitCoordinator.shared.operationEpoch) return;
+    UIView *upper=active.switcherUpper;
+    if (!upper.window || upper.hidden || upper.window.windowScene!=active.window.windowScene ||
+        [bundle isEqual:NFBCheckedObject(upper,@"bundleID")]) return;
+    [NFBSplitCoordinator.shared beginUserWindowOperation];
+    active.pendingApp=bundle;active.pendingDeadline=CACurrentMediaTime()+8;
+    NFBInvalidateWindowState();
+    NFBWindowState *state=NFBCurrentWindowState();
+    BOOL submitted=(!state.home && [state.frontApp isEqual:bundle]) ? NFBSplitTrollFrontmostApp() : NFBOpenTrollApp(bundle);
+    if (!submitted) active.pendingApp=nil;
+    NFBDebugLog(@"switcher-lower: submitted=%d bundle=%@",submitted,bundle);
+}
+#ifdef NFB_DESKTOP_SIM_TEST
+NSString *NFBTestCardBundle(id layout) { return NFBCardApp(layout); }
+BOOL NFBTestLowerCover(BOOL show) {
+    NFBSetLowerCover(session,show);
+    UIView *cover=session.lowerCover;
+    return show ? cover && !cover.userInteractionEnabled && cover.superview==session.window &&
+        CGRectGetMinY(cover.frame)==CGRectGetMinY(session.panelFrame) && cover.frame.size.width==session.window.bounds.size.width : !cover;
+}
+#endif
 static void NFBEndSwitcherHandoff(NFBDesktopSession *active) {
     active.pullIntent=(NFBDesktopPullIntent){0};active.desktopPan=nil;
+    active.cardRequest=nil;active.switcherWindow=nil;NFBSetLowerCover(active,NO);
     if (!active.switcherFront) return;
     active.switcherFront=NO;
     if (active.window.windowLevel==active.switcherTier) {
@@ -615,6 +722,7 @@ static void NFBUpdateMovieStatusBlack(NFBDesktopSession *active, NSArray<UIView 
 }
 void NFBPublishMovieTouchWindows(NSArray<UIView *> *windows, NSUInteger desktopSession) {
     if (!NSThread.isMainThread || !session || session.restoring || session.identifier!=desktopSession) return;
+    session.switcherUpper=windows.firstObject;
     NFBUpdateMovieStatusBlack(session,windows);
     [NFBMovieHostLease() publishTouchWindows:windows session:desktopSession];
 }
@@ -964,12 +1072,25 @@ static BOOL NFBFollowSwitcher(NFBDesktopSession *active) {
         active.window.windowLevel==active.hostedWindowLevel && front.windowLevel<active.hostedWindowLevel) {
         active.switcherTier=front.windowLevel-2;
         active.switcherFront=YES;
+        active.switcherWindow=front;
+        if (active.moviePersistent) {
+            NFBSetLowerCover(active,YES);
+#ifndef NFB_DESKTOP_SIM_TEST
+            NFBInstallMovieCardTap();
+#endif
+        }
         active.window.windowLevel=active.switcherTier;
         [NFBMovieHostLease() followDesktopTier:active.identifier];
         NFBDebugLog(@"desktop-switcher: enter session=%lu desktop=%.1f switcher=%.1f",(unsigned long)active.identifier,active.window.windowLevel,front.windowLevel);
     } else if (!front && active.switcherFront) {
-        NFBEndSwitcherHandoff(active);return NO;
-    } else return active.switcherFront;
+        NSString *request=active.cardRequest;
+        NFBEndSwitcherHandoff(active);
+        if (request) { NFBSubmitLowerCard(active,request); return YES; }
+        return NO;
+    } else {
+        if (active.cardRequest && CACurrentMediaTime()>active.cardDeadline) active.cardRequest=nil;
+        return active.switcherFront;
+    }
     [NSNotificationCenter.defaultCenter postNotificationName:@"NFBDesktopSwitcherChanged" object:nil];
     return active.switcherFront;
 }
@@ -1349,6 +1470,8 @@ static void NFBLogHomeReturn(NSString *phase, NSUInteger identifier, UIView *des
     if (timing) NFBLogHomeReturn(@"before",self.identifier,self.desktop);
     [NFBMovieHostLease() releaseSession:self.identifier];
     self.restoring=YES;
+    if (self.cardRequest) self.cardRequest=nil;
+    NFBSetLowerCover(self,NO);
     if (self.switcherFront) {
         self.switcherFront=NO;
         [NSNotificationCenter.defaultCenter postNotificationName:@"NFBDesktopSwitcherChanged" object:nil];
