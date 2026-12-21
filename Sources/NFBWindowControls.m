@@ -1,6 +1,7 @@
 #import "NFBStatusBand.h"
 #import "NFBLayoutLogGate.h"
 #import "NFBWindowControls.h"
+#import "NFBMovieHandoff.h"
 #import "NFBNativeMovieFit.h"
 #import "NFBSplitCoordinator.h"
 #import "NFBSplitLayout.h"
@@ -767,6 +768,45 @@ BOOL NFBUpdateMovieMode(BOOL enabled) {
     if (!NSThread.isMainThread) return NO;
     return NFBApplyMovieObservation(enabled,enabled ? NFBCaptureOpenWindows() : nil);
 }
+static __weak UIView *NFBOpeningLower;
+static __weak UIWindow *NFBOpeningHost;
+static NSString *NFBOpeningApp;
+static NSUInteger NFBOpeningSession,NFBOpeningOperation,NFBOpeningToken;
+static CFTimeInterval NFBOpeningTime;
+static void NFBClearOpening(BOOL discarded) {
+    if (discarded && NFBOpeningApp.length) NFBDiscardTransientLaunch(NFBOpeningSession,NFBOpeningApp);
+    NFBOpeningLower=nil;NFBOpeningHost=nil;NFBOpeningApp=nil;NFBOpeningSession=0;++NFBOpeningToken;
+}
+static BOOL NFBConfirmOpening(UIView *pane, NSUInteger identifier, CFTimeInterval now) {
+    NSUInteger op=NFBSplitCoordinator.shared.operationEpoch;
+    NSString *bundle=appOfWindow(pane);
+    BOOL same=NFBOpeningSession==identifier && NFBOpeningOperation==op && pane==NFBOpeningLower &&
+        NFBOpeningHost==pane.window && [NFBOpeningApp isEqual:bundle];
+    CGRect frame=[pane convertRect:pane.bounds toView:pane.window];
+    BOOL valid=pane.window && bundle.length && visibleView(pane) && pane.alpha>.01 &&
+        isfinite(frame.origin.x) && isfinite(frame.origin.y) && frame.size.width>=120 && frame.size.height>=180 &&
+        CGRectIntersectsRect(frame,pane.window.bounds) && boolStateOf(pane,@"isClosingWithKeepAliveAnimation")==0 &&
+        NFBExpandedWindowKind(boolStateOf(pane,@"miniWindowModeEnabled"),boolStateOf(pane,@"isTransitioningFromMiniMode"),
+            orientationOf(pane,@"sceneOrientation"),orientationOf(pane,@"containerOrientation"))==1;
+    if (NFBMovieHandoffReady(same,valid,now-NFBOpeningTime)) {
+        NFBDebugLog(@"movie-handoff: commit session=%lu app=%@",(unsigned long)identifier,bundle);
+        NFBClearOpening(NO);return YES;
+    }
+    if (!valid) { NFBClearOpening(same);return NO; }
+    if (!same) {
+        NFBOpeningSession=identifier;NFBOpeningOperation=op;NFBOpeningTime=now;
+        NFBOpeningLower=pane;NFBOpeningHost=pane.window;NFBOpeningApp=[bundle copy];
+        NSUInteger token=++NFBOpeningToken;
+        NFBDebugLog(@"movie-handoff: candidate session=%lu app=%@",(unsigned long)identifier,bundle);
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,170*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
+            if (token!=NFBOpeningToken || identifier!=NFBDesktopSessionIdentifier() ||
+                op!=NFBSplitCoordinator.shared.operationEpoch || NFBDesktopSwitcherVisible() || NFBMovieDesktopParked()) return;
+            @try { NFBInvalidateWindowState();movieReadAt=0;[NFBSplitCoordinator.shared reconcile]; }
+            @catch (NSException *e) { NFBErrorLog(@"movie-handoff: %@",e.name); }
+        });
+    }
+    return NO;
+}
 BOOL NFBApplyMovieObservation(BOOL enabled, NFBOpenWindowObservation *observation) {
     if (!NSThread.isMainThread) return NO;
     CFTimeInterval now = CACurrentMediaTime();
@@ -811,8 +851,16 @@ BOOL NFBApplyMovieObservation(BOOL enabled, NFBOpenWindowObservation *observatio
     // an arbitrary first window from UIWindowScene enumeration order.
     moviePortrait=observation.portrait;
     if (movieIsActive && movieOwnsDesktop && movieDesktopSession==NFBDesktopSessionIdentifier()) {
+        if (moviePortrait && !NFBMovieDesktopParked()) {
+            if (!NFBConfirmOpening(moviePortrait,movieDesktopSession,now)) moviePortrait=nil;
+        } else if (NFBOpeningSession) {
+            BOOL lost=!moviePortrait && NFBOpeningSession==movieDesktopSession &&
+                NFBOpeningOperation==NFBSplitCoordinator.shared.operationEpoch;
+            if (lost) NFBDebugLog(@"movie-handoff: skipped transient app=%@",NFBOpeningApp);
+            NFBClearOpening(lost);
+        }
         NFBSetMovieDesktopParked(movieDesktopSession, moviePortrait != nil);
-    }
+    } else if (NFBOpeningSession) NFBClearOpening(NO);
     if (!movieIsActive) {
         if (movieOwnsDesktop && movieDesktopSession==NFBDesktopSessionIdentifier()) {
             if (enabled && explicitlyClosed) NFBCloseMovieDesktopWithTransition(movieDesktopSession);
@@ -874,6 +922,7 @@ BOOL NFBApplyMovieObservation(BOOL enabled, NFBOpenWindowObservation *observatio
                 if (movieDesktopAnchor.superview != parent) [parent addSubview:movieDesktopAnchor];
                 movieDesktopAnchor.frame = lower;
             }
+            CGFloat standardTop=CGRectGetMinY(lower);
             // Keep the desktop anchor stable. Video fitting alone follows the
             // valid live lower app after manual resize/move or keyboard changes.
             if (moviePortrait.window) {
@@ -906,6 +955,9 @@ BOOL NFBApplyMovieObservation(BOOL enabled, NFBOpenWindowObservation *observatio
                 }
             }
             if (!moviePortrait.window) record.fitLowerKnown=NO;
+            if (moviePortrait && needsMovieAnchor && movieOwnsDesktop) {
+                lower.origin.y=NFBStableMovieTop(lower.origin.y,standardTop,NFBKeyboardVisible());
+            }
             movieLowerScreen = [parent convertRect:lower toView:parent.window];
             // Open may rewrite bounds while preserving our transform. Never
             // multiply another fit onto that scale: derive an absolute fit from

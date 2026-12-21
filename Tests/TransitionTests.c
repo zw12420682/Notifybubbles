@@ -5,7 +5,16 @@
 #include <assert.h>
 #include <stdio.h>
 #include "NFBDesktopPullPolicy.h"
+#include "NFBMovieHandoff.h"
 int main(void) {
+    assert(!NFBMovieHandoffReady(true,true,.107));
+    assert(!NFBMovieHandoffReady(false,true,.2));
+    assert(!NFBMovieHandoffReady(true,false,.2));
+    assert(NFBMovieHandoffReady(true,true,.17));
+    assert(NFBStableMovieTop(248.02,247.73,false)==247.73);
+    assert(NFBStableMovieTop(248.02,247.73,true)==248.02);
+    assert(NFBStableMovieTop(151,247.73,false)==151);
+    assert(NFBStableMovieTop(300,247.73,false)==300);
     NFBDesktopPullIntent pull={0};
     assert(!NFBAllowSwitcher(pull,1,false,true));
     NFBRecordDesktopPull(&pull,1,1,40,1);assert(!pull.up);

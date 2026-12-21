@@ -31,6 +31,7 @@ NSUInteger NFBDesktopSessionIdentifier(void);
 // Only a movie-owned session may park; identity guards against stale callers.
 void NFBSetMovieDesktopParked(NSUInteger identifier, BOOL parked);
 BOOL NFBMovieDesktopParked(void);
+void NFBDiscardTransientLaunch(NSUInteger identifier, NSString *bundle);
 
 void NFBPublishMovieTouchWindows(NSArray<UIView *> *windows, NSUInteger desktopSession);
 

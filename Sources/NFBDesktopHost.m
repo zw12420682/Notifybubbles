@@ -270,6 +270,10 @@ static void NFBEndSwitcherHandoff(NFBDesktopSession *active) {
     NFBDebugLog(@"desktop-switcher: exit session=%lu desktop=%.1f",(unsigned long)active.identifier,active.window.windowLevel);
     [NSNotificationCenter.defaultCenter postNotificationName:@"NFBDesktopSwitcherChanged" object:nil];
 }
+void NFBDiscardTransientLaunch(NSUInteger identifier, NSString *bundle) {
+    if (session && !session.restoring && session.identifier==identifier && !session.movieParked &&
+        [session.pendingApp isEqual:bundle]) session.pendingApp=nil;
+}
 void NFBSetMovieDesktopParked(NSUInteger identifier, BOOL parked) {
     if (!NSThread.isMainThread || !session || session.restoring || !identifier || session.identifier!=identifier) return;
     NFBDesktopSession *active=session;
@@ -1411,9 +1415,10 @@ static UIView *NFBSystemWallpaperView(UIWindow *excluding) {
         NFBInvalidateWindowState();
         NFBWindowState *state=NFBCurrentWindowState();
         if ([state.floatingApp isEqualToString:self.pendingApp] && state.floatingWindow && !state.mini) {
-            NFBDebugLog(@"desktop split launch visible: %@",self.pendingApp);
             if (self.moviePersistent) {
-                NFBSetMovieDesktopParked(self.identifier, YES);
+                // Only the movie observer commits parking with the same snapshot
+                // that also updates the cutout and touch leases.
+                if (self.movieParked) self.pendingApp=nil;
             } else { NFBCloseDesktopSplit(); return; }
         }
         if (self.pendingApp.length && CACurrentMediaTime()>=self.pendingDeadline) {

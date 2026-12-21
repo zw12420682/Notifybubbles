@@ -117,6 +117,9 @@ static void NFBRunNativeFitTests(void) {
  NFBCheck(video.refreshCount==calls && video.centerWrites==writes+1 && fabs(CGRectGetMaxY(video.frame)-baselineBottom)<.01,@"center-only correction");
  video.bounds=CGRectMake(0,0,250,140);NFBApplyNativeMovieFit(video,lower,area);
  NFBCheck(video.refreshCount==calls+1,@"native bounds rewrite ignored");
+ CGRect alternateLower=lower;alternateLower.size.height-=.29;
+ NFBApplyNativeMovieFit(video,alternateLower,area);
+ NFBCheck(video.refreshCount==calls+1,@"irrelevant lower height restarted video");
  CGFloat preKeyboardWidth=video.frame.size.width;
  fixtureFitKeyboard=YES;NFBApplyNativeMovieFit(video,lower,area);
  NFBCheck(video.refreshCount==calls+2,@"keyboard transition ignored");

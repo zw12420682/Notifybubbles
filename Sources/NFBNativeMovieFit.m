@@ -203,7 +203,7 @@ BOOL NFBApplyNativeMovieFit(UIView *view,CGRect lower,CGRect area) {
         BOOL reuse=lease.fitReady && !reapply && state.owns && current==state.applied &&
             target.scale==lease.requested && lease.keyboard==keyboard && lease.safeY==safe.y &&
             lease.resolved==resolved && CGRectEqualToRect(lease.fitUnit,unit) &&
-            CGRectEqualToRect(lease.fitArea,area) && CGRectEqualToRect(lease.fitLower,lower) &&
+            CGRectEqualToRect(lease.fitArea,area) && lease.fitLower.origin.y==lower.origin.y &&
             CGRectEqualToRect(lease.hostBounds,host.bounds) && CGRectEqualToRect(lease.fitBounds,view.bounds) &&
             CGAffineTransformEqualToTransform(lease.appliedTransform,view.transform);
         if (reuse && CGPointEqualToPoint(view.center,lease.appliedCenter)) return YES;
