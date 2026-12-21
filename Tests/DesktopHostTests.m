@@ -12,6 +12,8 @@ extern BOOL NFBDesktopSuppressFolderTracking(CALayer *, NSString *);
 @interface SBFolderView : UIView @end
 @implementation SBFolderView @end
 @interface SBRootFolderView : SBFolderView @end
+@interface SBIconContentView : UIView @end
+@implementation SBIconContentView @end
 @interface SBIconScrollView : UIScrollView @end
 @implementation SBIconScrollView @end
 @implementation SBRootFolderView @end
@@ -440,6 +442,9 @@ extern UIView *NFBDesktopSplitHitTest(UIWindow *, CGPoint, UIEvent *, BOOL *);
         CheckOpen(NFBShowDesktopInSplit(anchor),@"open before disabling",desktop,root.view);
         NFBUpdateDesktopSplit(NO); Check(!NFBDesktopSplitActive(),@"disabled closes");
         state.home=NO; state.frontApp=@"com.example.background"; desktop.hidden=YES; desktop.alpha=0;
+        SBIconContentView *icons90=[[SBIconContentView alloc] initWithFrame:desktop.bounds];
+        icons90.hidden=YES;icons90.alpha=0;[desktop addSubview:icons90];
+        UIView *page90=[UIView new];page90.hidden=YES;[icons90 addSubview:page90];
         NSUInteger appearances=home.appearances, disappearances=home.disappearances;
         CheckOpen(NFBShowDesktopInSplit(anchor),@"fullscreen app can open hidden desktop",desktop,root.view);
         Check(home.appearances==appearances,@"pane must not supply a fullscreen home controller appearance");
@@ -451,7 +456,19 @@ extern UIView *NFBDesktopSplitHitTest(UIWindow *, CGPoint, UIEvent *, BOOL *);
         anchor.hidden=NO; NFBCloseDesktopSplit();
         Check(home.disappearances==disappearances,@"return must not tell the native home controller to disappear");
         Check(desktop.hidden && desktop.alpha==0,@"original hidden state restored");
+        NFBConfirmHomeIconReturn(NO);NFBConfirmHomeIconReturn(NO);
+        Check(icons90.hidden && icons90.alpha==0,@"no forced reveal over fullscreen");
         desktop.hidden=NO; desktop.alpha=1; state.home=YES; state.frontApp=nil;
+        [SBLockScreenManager sharedInstance].locked=YES;
+        NFBConfirmHomeIconReturn(YES);NFBConfirmHomeIconReturn(YES);
+        Check(icons90.hidden,@"lock prevents icon recovery");
+        [SBLockScreenManager sharedInstance].locked=NO;
+        NFBConfirmHomeIconReturn(YES);Check(icons90.hidden,@"wait for stable home");
+        NFBConfirmHomeIconReturn(YES);
+        Check(!icons90.hidden && icons90.alpha==1 && page90.hidden,@"restore borrowed icon container only");
+        icons90.hidden=YES;NFBConfirmHomeIconReturn(YES);NFBConfirmHomeIconReturn(YES);
+        Check(icons90.hidden,@"one shot must not fight future system hides");
+        [icons90 removeFromSuperview];
         [anchor removeFromSuperview];
         Check(!NFBShowDesktopInSplit(anchor),@"missing original window rejected");
         Check(desktop.superview==root.view && CGAffineTransformIsIdentity(desktop.transform) &&

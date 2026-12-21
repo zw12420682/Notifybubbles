@@ -15,7 +15,7 @@ name: Build DEB (rootless + roothide)
 on:
   workflow_dispatch:
   push:
-    branches: [fix/desktop-switcher-intent-89]
+    branches: [fix/home-icons-90]
     paths-ignore: ['**.md']
 
 permissions:

@@ -1495,6 +1495,7 @@ static NSString *NFBFrontmostAppID(void) {
     // cached across ticks.
     NFBInvalidateWindowState();
     NFBWindowState *tickWindow = NFBCurrentWindowState();
+    NFBConfirmHomeIconReturn(self.enabled && !locked && tickWindow.home && !tickWindow.floatingWindow && !tickWindow.frontApp.length);
     long tickUnread = 0;
     for (NSString *appID in self.store.appIDs) tickUnread += (long)[self.store countForApp:appID];
     NSString *desktopFailure = NFBConsumeDesktopSplitFailure();

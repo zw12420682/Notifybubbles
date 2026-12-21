@@ -3,6 +3,7 @@
 // Hosts the existing system desktop view; does not create an application scene.
 BOOL NFBShowDesktopInSplit(UIView *anchor);
 BOOL NFBDesktopSplitActive(void);
+void NFBConfirmHomeIconReturn(BOOL unlockedHome);
 BOOL NFBDesktopSwitcherVisible(void);
 void NFBDesktopPullEvent(NSUInteger phase, UIPanGestureRecognizer *pan);
 void NFBTraceDesktopPull(NSUInteger phase, double distance);
