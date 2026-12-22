@@ -845,6 +845,7 @@ BOOL NFBApplyMovieObservation(BOOL enabled, NFBOpenWindowObservation *observatio
         NFBDebugLog(@"split-core: movie snapshot temporarily %s; preserving current leases",presence==NFBSplitObservationUnknown?"unknown":"absent");
         return movieIsActive;
     }
+    BOOL nfbEnteringMovie=!movieIsActive && enabled && landscape && !observation.portrait;
     movieIsActive = enabled && landscape;
     moviePortrait = nil;
     // Reuse the same frontmost portrait selection as the rail. Never choose
@@ -1042,9 +1043,23 @@ BOOL NFBApplyMovieObservation(BOOL enabled, NFBOpenWindowObservation *observatio
         // Geometry is committed before consuming the one-shot attempt. Invalid
         // close-animation samples never create a failed desktop transaction.
         movieDesktopAttempted = YES;
+        NSString *nfbFront=nil;
+        if (nfbEnteringMovie && observation.landscapeWindows.count==1 && !NFBDesktopSplitActive()) {
+            NSString *upper=appOfWindow(observation.landscapeWindows.firstObject);
+            NFBInvalidateWindowState();
+            NFBWindowState *current=NFBCurrentWindowState();
+            if (upper.length && !current.home && current.frontApp.length && ![upper isEqual:current.frontApp]) nfbFront=[current.frontApp copy];
+        }
         if (!NFBDesktopSplitActive()) movieOwnsDesktop = NFBShowDesktopInSplit(movieDesktopAnchor);
         movieDesktopSession=movieOwnsDesktop ? NFBDesktopSessionIdentifier() : 0;
         if (movieOwnsDesktop) NFBSetMovieDesktopParked(movieDesktopSession, NO);
+        if (movieOwnsDesktop && nfbFront.length) {
+            NSUInteger sid=movieDesktopSession, epoch=NFBSplitCoordinator.shared.operationEpoch;
+            dispatch_async(dispatch_get_main_queue(),^{
+                if (movieIsActive && movieOwnsDesktop && movieDesktopSession==sid && !moviePortrait && !NFBOpeningSession &&
+                    epoch==NFBSplitCoordinator.shared.operationEpoch) NFBConvertMovieFront(sid,nfbFront);
+            });
+        }
         NFBDebugLog(@"movie: desktop fallback active=%d", NFBDesktopSplitActive());
         if (NFBDebugLoggingEnabled()) for (UIView *view in windows) {
             NFBDebugLog(@"movie-touch: floating app=%@ view=%p window=%p class=%@ level=%.1f hidden=%d interaction=%d frame=%@",

@@ -34,6 +34,10 @@ extern BOOL NFBDesktopSuppressFolderTracking(CALayer *, NSString *);
 @end
 @interface SBFolderIcon : NSObject @end
 @implementation SBFolderIcon @end
+@interface NFBWidgetFixture : NSObject
+@property(nonatomic,copy) NSString *containerBundleIdentifier,*extensionBundleIdentifier;
+@end
+@implementation NFBWidgetFixture @end
 @interface DesktopIconModelFixture : UIView
 @property(nonatomic,strong) id icon;
 @end
@@ -311,6 +315,20 @@ extern UIView *NFBDesktopSplitHitTest(UIWindow *, CGPoint, UIEvent *, BOOL *);
         Check(testFrost!=nil,@"missing test frost");
         BOOL initialFrostHidden=testFrost.hidden;
         CGFloat hostedLevel=nativeWindow.windowLevel;
+        NFBSetMovieDesktopParked(retainedSession,NO);
+        DesktopIconModelFixture *widgetView=[DesktopIconModelFixture new];[desktop addSubview:widgetView];
+        NFBWidgetFixture *widgetModel=[NFBWidgetFixture new];widgetView.icon=widgetModel;
+        widgetModel.extensionBundleIdentifier=@"test.app.widget";
+        submittedBundle=nil;openAccepted=NO;
+        Check(NFBLaunchAppFromDesktopIcon(widgetView) && !submittedBundle,@"extension alone must not launch");
+        widgetModel.containerBundleIdentifier=@"test.owner";
+        Check(NFBLaunchAppFromDesktopIcon(widgetView) && [submittedBundle isEqual:@"test.owner"],@"widget selects owner");
+        [widgetView removeFromSuperview];state.home=NO; state.frontApp=@"test.full";submittedBundle=nil;
+        NFBConvertMovieFront(retainedSession+1,state.frontApp);NFBConvertMovieFront(retainedSession,@"test.stale");
+        Check(!submittedBundle,@"stale foreground ignored");
+        NFBConvertMovieFront(retainedSession,state.frontApp);
+        Check([submittedBundle isEqual:@"frontmost"],@"use native front split");
+        state.home=YES;state.frontApp=nil;openAccepted=YES;submittedBundle=nil;
         for (NSUInteger cycle=0;cycle<3;++cycle) {
             NFBSetMovieDesktopParked(retainedSession,YES);
             Check(NFBMovieDesktopParked() && NFBDesktopSplitActive(),@"park keeps movie desktop session alive");

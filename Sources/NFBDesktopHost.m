@@ -505,6 +505,42 @@ static UIScrollView *NFBDesktopPager(UIView *desktop) {
             return (UIScrollView *)view;
     return nil;
 }
+static NSString *NFBWidgetOwner(id view,id icon) {
+    for (id root in @[view,icon ?: NSNull.null]) {
+        if (root==NSNull.null) continue;
+        for (NSString *path in @[@"activeWidget",@"currentWidget",@"visibleWidget",@"widget",@"widgetIcon",@"dataSource",@"leafIconDataSource",@"widgetDescriptor",@"descriptor",@""]) {
+            id model=path.length ? NFBCheckedObject(root,path) : root;
+            if (!model || (!path.length && ![NSStringFromClass([model class]) containsString:@"Widget"])) continue;
+            for (NSString *child in @[@"",@"widget",@"descriptor",@"dataSource",@"widgetDescriptor"]) {
+                id obj=child.length ? NFBCheckedObject(model,child) : model;
+                if (!obj) continue;
+                for (NSString *key in @[@"containerBundleIdentifier",@"containingAppBundleIdentifier",@"containingApplicationBundleIdentifier",@"hostApplicationBundleIdentifier"]) {
+                    NSString *owner=NFBCheckedObject(obj,key);
+                    if (![owner isKindOfClass:NSString.class] || ![owner containsString:@"."] || NFBIsSystemDesktop(owner) ||
+                        [owner isEqual:NFBCheckedObject(obj,@"extensionBundleIdentifier")]) continue;
+                    NFBDebugLog(@"widget-owner: model=%@ key=%@ app=%@",NSStringFromClass([obj class]),key,owner);
+                    return owner;
+                }
+            }
+        }
+    }
+    return nil;
+}
+void NFBConvertMovieFront(NSUInteger identifier, NSString *bundle) {
+    NFBDesktopSession *active=session;
+    if (!identifier || !bundle.length || !active || active.identifier!=identifier || !active.moviePersistent ||
+        active.movieParked || active.restoring || active.switcherFront || active.cardRequest.length || active.pendingApp.length || NFBDesktopLocked() ||
+        NFBIsSystemDesktop(bundle)) return;
+    NFBInvalidateWindowState();
+    NFBWindowState *state=NFBCurrentWindowState();
+    if (state.home || ![state.frontApp isEqual:bundle]) return;
+    [NFBSplitCoordinator.shared beginUserWindowOperation];
+    active.pendingApp=bundle;
+    active.pendingDeadline=CACurrentMediaTime()+1.25;
+    BOOL ok=NFBSplitTrollFrontmostApp();
+    if (!ok && [active.pendingApp isEqual:bundle]) active.pendingApp=nil;
+    NFBDebugLog(@"movie-front: session=%lu app=%@ submitted=%d",(unsigned long)identifier,bundle,ok);
+}
 // An open request is not success: close only once Open reports the target pane.
 BOOL NFBLaunchAppFromDesktopIcon(id iconView) {
     NFBDesktopSession *active=session;
@@ -523,6 +559,15 @@ BOOL NFBLaunchAppFromDesktopIcon(id iconView) {
         bundle=NFBCheckedObject(icon,@"applicationBundleID");
     if (![bundle isKindOfClass:NSString.class] || ![bundle length])
         bundle=NFBCheckedObject(icon,@"applicationBundleIdentifier");
+    if (active.moviePersistent) {
+        BOOL widget=[NSStringFromClass([icon class]) containsString:@"Widget"];
+        if (widget || ![bundle isKindOfClass:NSString.class] || ![bundle length]) {
+            if (active.movieParked || active.switcherFront || NFBDesktopLocked()) return YES;
+            bundle=NFBWidgetOwner(iconView,icon);
+            if (!bundle) NFBDebugLog(@"widget-owner: unresolved icon=%@ source=%@",NSStringFromClass([icon class]),NSStringFromClass([NFBCheckedObject(icon,@"dataSource") class]));
+            if ([bundle isEqual:NFBCheckedObject(active.switcherUpper,@"bundleID")]) return YES;
+        }
+    }
     if (![bundle isKindOfClass:NSString.class] || ![bundle length] || NFBIsSystemDesktop(bundle)) {
         NFBErrorLog(@"desktop split launch: no application identifier for %@",NSStringFromClass([iconView class]));
         UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification,@"无法读取应用标识，桌面分屏已保留");
