@@ -47,6 +47,7 @@ typedef NS_ENUM(NSUInteger, NFBDesktopMutationPhase) {
 @property(nonatomic, strong) UIVisualEffectView *backgroundFrost;
 @property(nonatomic) BOOL hostedFrostHidden;
 @property(nonatomic) BOOL switcherFront;
+@property(nonatomic) BOOL switcherAbsent;
 @property(nonatomic,strong) UIView *lowerCover;
 @property(nonatomic,weak) UIView *switcherUpper;
 @property(nonatomic,weak) UIWindow *switcherWindow;
@@ -259,6 +260,7 @@ BOOL NFBTestLowerCover(BOOL show) {
 }
 #endif
 static void NFBEndSwitcherHandoff(NFBDesktopSession *active) {
+    active.switcherAbsent=NO;
     active.pullIntent=(NFBDesktopPullIntent){0};active.desktopPan=nil;
     active.cardRequest=nil;active.switcherWindow=nil;NFBSetLowerCover(active,NO);
     if (!active.switcherFront) return;
@@ -1116,6 +1118,14 @@ static BOOL NFBFollowSwitcher(NFBDesktopSession *active) {
             !w.hidden && w.alpha>.01 && (w.isKeyWindow || w.userInteractionEnabled || active.switcherFront)) {
             front=w;break;
         }
+    }
+    // One missing tick during a transition need not mean dismissal. Never
+    // delay explicit selection, cancellation, lock or session teardown.
+    if (front) active.switcherAbsent=NO;
+    if (NFBHoldSwitcherExit(active.moviePersistent && active.switcherFront,front!=nil,active.cardRequest.length>0,active.switcherAbsent)) {
+        active.switcherAbsent=YES;
+        NFBDebugLog(@"desktop-switcher: verify exit session=%lu",(unsigned long)active.identifier);
+        return YES;
     }
     if (front && !active.switcherFront && front.windowLevel>active.originalWindowLevel+2 &&
         active.window.windowLevel==active.hostedWindowLevel && front.windowLevel<active.hostedWindowLevel) {

@@ -9,3 +9,8 @@ static inline double NFBStableMovieTop(double actual,double standard,bool keyboa
     // Only round down to the tighter standard bound; never reduce clearance.
     return !keyboard && actual>=standard && actual-standard<1.0 ? standard : actual;
 }
+
+// Missing lower snapshots are common during Open scene/keyboard rebuilds.
+static inline bool NFBHoldMissingLower(double elapsed,bool keyboard,bool swipe) {
+    return !swipe && isfinite(elapsed) && elapsed>=0 && elapsed<(keyboard ? .85 : .24);
+}

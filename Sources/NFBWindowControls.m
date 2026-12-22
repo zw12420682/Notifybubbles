@@ -475,6 +475,9 @@ UIView *NFBHomeSwipeCloseWindow(void) {
         return [region isKindOfClass:UIView.class] && [region isDescendantOfView:window] ? window : nil;
     } @catch (__unused NSException *error) { return nil; }
 }
+static NSUInteger NFBSwipeSession,NFBSwipeEpoch;
+static CFTimeInterval NFBSwipeUntil;
+static __weak UIView *NFBSwipePane;
 BOOL NFBCloseHomeSwipeWindow(UIView *window) {
     if (!NSThread.isMainThread || !window) return NO;
     @try {
@@ -484,7 +487,12 @@ BOOL NFBCloseHomeSwipeWindow(UIView *window) {
         if (![region isKindOfClass:UIView.class] || ![region isDescendantOfView:window]) return NO;
         NFBRightEdgeTap *tap = [NFBRightEdgeTap new]; tap.edgeRegion = region;
         [NFBSplitCoordinator.shared beginUserWindowOperation];
+        NSUInteger sid=NFBMovieOwnsDesktopSession() && NFBMovieDesktopParked() ? NFBDesktopSessionIdentifier() : 0;
+        NSUInteger op=NFBSplitCoordinator.shared.operationEpoch;
         BOOL closed = NFBDispatchRightEdgeTap(window, tap);
+        if (closed && sid && sid==NFBDesktopSessionIdentifier() && op==NFBSplitCoordinator.shared.operationEpoch) {
+            NFBSwipeSession=sid;NFBSwipeEpoch=op;NFBSwipePane=window;NFBSwipeUntil=CACurrentMediaTime()+.9;
+        }
         if (closed) NFBInvalidateWindowState();
         return closed;
     } @catch (__unused NSException *error) { return NO; }
@@ -807,6 +815,19 @@ static BOOL NFBConfirmOpening(UIView *pane, NSUInteger identifier, CFTimeInterva
     }
     return NO;
 }
+static NSUInteger NFBLossSession,NFBLossToken;
+static CFTimeInterval NFBLossStart;
+static void NFBClearLoss(void) {
+    if (NFBLossSession) { NFBLossSession=0;++NFBLossToken; }
+}
+static void NFBRevisitLoss(NSUInteger sid,NSUInteger token,int ms) {
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)ms*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
+        if (token!=NFBLossToken || sid!=NFBLossSession || sid!=NFBDesktopSessionIdentifier() ||
+            !NFBMovieOwnsDesktopSession() || !NFBMovieDesktopParked() || NFBDesktopSwitcherVisible()) return;
+        @try { NFBInvalidateWindowState();movieReadAt=0;[NFBSplitCoordinator.shared reconcile]; }
+        @catch (NSException *error) { NFBErrorLog(@"movie-loss: %@",error.name); }
+    });
+}
 BOOL NFBApplyMovieObservation(BOOL enabled, NFBOpenWindowObservation *observation) {
     if (!NSThread.isMainThread) return NO;
     CFTimeInterval now = CACurrentMediaTime();
@@ -847,6 +868,26 @@ BOOL NFBApplyMovieObservation(BOOL enabled, NFBOpenWindowObservation *observatio
     }
     BOOL nfbEnteringMovie=!movieIsActive && enabled && landscape && !observation.portrait;
     movieIsActive = enabled && landscape;
+    BOOL parkedOwner=movieIsActive && movieOwnsDesktop && movieDesktopSession &&
+        movieDesktopSession==NFBDesktopSessionIdentifier() && NFBMovieDesktopParked();
+    if (!parkedOwner || (observation.portrait && observation.portrait!=NFBSwipePane) || now>NFBSwipeUntil ||
+        NFBSwipeEpoch!=NFBSplitCoordinator.shared.operationEpoch) NFBSwipeSession=0;
+    if (parkedOwner && !observation.portrait) {
+        BOOL swipe=NFBSwipeSession==movieDesktopSession;
+        BOOL keyboard=NFBKeyboardVisible();
+        if (!swipe && NFBLossSession!=movieDesktopSession) {
+            NFBLossSession=movieDesktopSession;NFBLossStart=now;++NFBLossToken;
+            NFBDebugLog(@"movie-loss: hold session=%lu keyboard=%d",(unsigned long)movieDesktopSession,keyboard);
+            NFBRevisitLoss(movieDesktopSession,NFBLossToken,250);
+            NFBRevisitLoss(movieDesktopSession,NFBLossToken,870);
+        }
+        if (NFBHoldMissingLower(now-NFBLossStart,keyboard,swipe)) return movieIsActive;
+        NFBDebugLog(@"movie-loss: resume session=%lu swipe=%d keyboard=%d elapsed=%.3f",(unsigned long)movieDesktopSession,swipe,keyboard,swipe?0.:now-NFBLossStart);
+        NFBSwipeSession=0;
+    } else if (parkedOwner && NFBLossSession==movieDesktopSession) {
+        NFBDebugLog(@"movie-loss: recovered session=%lu elapsed=%.3f",(unsigned long)movieDesktopSession,now-NFBLossStart);
+    }
+    NFBClearLoss();
     moviePortrait = nil;
     // Reuse the same frontmost portrait selection as the rail. Never choose
     // an arbitrary first window from UIWindowScene enumeration order.

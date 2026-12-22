@@ -1,6 +1,9 @@
 #pragma once
 #include <stdbool.h>
 #include <math.h>
+static inline bool NFBHoldSwitcherExit(bool owned,bool present,bool selected,bool absentBefore) {
+    return owned && !present && !selected && !absentBefore;
+}
 typedef struct { double until; bool tracking,up; } NFBDesktopPullIntent;
 static inline void NFBRecordDesktopPull(NFBDesktopPullIntent *s,unsigned phase,double now,double up,double lateral) {
     if (phase==0) *s=(NFBDesktopPullIntent){.tracking=true};
