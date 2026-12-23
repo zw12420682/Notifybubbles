@@ -7,6 +7,7 @@
 // Simulator fixtures supply the private classes; the host itself is production code.
 @interface SBFolderContainerView : UIView @end
 @implementation SBFolderContainerView @end
+extern void NFBTestIconSample95(double now);
 extern void NFBDesktopTestFailAt(NSUInteger point);
 extern BOOL NFBDesktopSuppressFolderTracking(CALayer *, NSString *);
 @interface SBFolderView : UIView @end
@@ -498,6 +499,28 @@ extern UIView *NFBDesktopSplitHitTest(UIWindow *, CGPoint, UIEvent *, BOOL *);
         Check(!icons90.hidden && icons90.alpha==1 && page90.hidden,@"restore borrowed icon container only");
         icons90.hidden=YES;NFBConfirmHomeIconReturn(YES);NFBConfirmHomeIconReturn(YES);
         Check(icons90.hidden,@"one shot must not fight future system hides");
+        icons90.hidden=NO;icons90.alpha=1;
+        CheckOpen(NFBShowDesktopInSplit(anchor),@"home movie icon sample",desktop,root.view);
+        NSUInteger sid95=NFBDesktopSessionIdentifier();NFBSetMovieDesktopParked(sid95,NO);
+        icons90.hidden=YES;NFBTestIconSample95(1);NFBTestIconSample95(1.2);
+        Check(icons90.hidden,@"do not reveal transient hides");
+        NFBTestIconSample95(1.4);
+        Check(!icons90.hidden && page90.hidden,@"recover only the visible-at-entry icon container");
+        NFBSetMovieDesktopParked(sid95,YES);icons90.alpha=0;
+        NFBTestIconSample95(4);NFBTestIconSample95(4.5);
+        Check(icons90.alpha==0,@"parked desktop stays hidden");
+        NFBSetMovieDesktopParked(sid95,NO);
+        icons90.alpha=0;CABasicAnimation *moving95=[CABasicAnimation animationWithKeyPath:@"opacity"];
+        moving95.duration=10;[icons90.layer addAnimation:moving95 forKey:@"movie95"];
+        NFBTestIconSample95(5);NFBTestIconSample95(5.5);
+        Check(icons90.alpha==0,@"skip active animations");[icons90.layer removeAnimationForKey:@"movie95"];
+        NFBTestIconSample95(6);NFBTestIconSample95(6.5);
+        Check(icons90.alpha==1 && page90.hidden,@"recover transparent container");
+        icons90.hidden=YES;NFBCloseDesktopSplit();
+        NFBConfirmHomeIconReturn(NO);NFBConfirmHomeIconReturn(YES);
+        Check(icons90.hidden,@"only stable unlocked home may repair on exit");
+        NFBConfirmHomeIconReturn(YES);
+        Check(!icons90.hidden && page90.hidden,@"home-origin exit repair");
         [icons90 removeFromSuperview];
         [anchor removeFromSuperview];
         Check(!NFBShowDesktopInSplit(anchor),@"missing original window rejected");

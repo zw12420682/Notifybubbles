@@ -85,6 +85,9 @@ typedef NS_ENUM(NSUInteger, NFBDesktopMutationPhase) {
 - (void)restoreDesktopInteraction;
 @property(nonatomic) BOOL startedHome;
 @property(nonatomic,weak) UIView *borrowedIcons;
+@property(nonatomic,weak) UIView *nfbInitialIcons, *nfbIconParent;
+@property(nonatomic) CFTimeInterval nfbHiddenSince, nfbNextIconCheck;
+@property(nonatomic) NSUInteger nfbIconMask;
 @property(nonatomic) BOOL iconWasHidden;
 @property(nonatomic) CGFloat iconAlpha;
 @property(nonatomic) CGRect panelFrame;
@@ -107,6 +110,8 @@ static __weak UIWindow *NFBReturnedWindow;
 static NSUInteger NFBReturnID, NFBHomeSamples;
 static BOOL NFBReturnHidden;
 static CGFloat NFBReturnAlpha;
+static NSUInteger NFBReturnMask;
+static __weak UIView *NFBReturnIconParent;
 static NFBWindowLease *NFBMovieHostLease(void);
 #ifdef NFB_DESKTOP_SIM_TEST
 // Simulator-only one-shot fault injection; never compiled into the tweak.
@@ -281,7 +286,7 @@ void NFBSetMovieDesktopParked(NSUInteger identifier, BOOL parked) {
     NFBDesktopSession *active=session;
     active.moviePersistent=YES;
     if (active.movieParked==parked) return;
-    active.movieParked=parked;
+    active.movieParked=parked;active.nfbIconMask=0;
     if (parked) NFBEndSwitcherHandoff(active);
     if (parked) { [active.movieStatusBlack removeFromSuperview];active.movieStatusBlack=nil; }
     NFBTraceNativeBar(parked ? @"app-before" : @"desktop-before-resume",identifier,active.desktop);
@@ -1202,6 +1207,67 @@ static UIView *NFBSystemWallpaperView(UIWindow *excluding) {
     }
     return nil;
 }
+// Track only a unique, initially visible native icon container. No timer scans.
+static NSUInteger NFBIconBlock(UIView *v) {
+    return (v.hidden?1u:0u) | (v.alpha<.01?2u:0u) | (v.layer.hidden?4u:0u) | (v.layer.opacity<.01?8u:0u);
+}
+static void NFBRevealIconContainer(UIView *v) {
+    [UIView performWithoutAnimation:^{
+        [CATransaction begin];[CATransaction setDisableActions:YES];
+        @try {
+            if (v.hidden) v.hidden=NO;
+            if (v.alpha<.01) v.alpha=1;
+            if (v.layer.hidden) v.layer.hidden=NO;
+            if (v.layer.opacity<.01) v.layer.opacity=1;
+        } @finally { [CATransaction commit]; }
+    }];
+}
+static UIView *NFBInitialIconContainer(UIView *root) {
+    NSMutableArray<UIView *> *nodes=[NSMutableArray arrayWithObject:root];
+    UIView *result=nil;
+    for (NSUInteger i=0;i<nodes.count && i<160;i++) {
+        UIView *node=nodes[i];
+        if ([NSStringFromClass(node.class) isEqualToString:@"SBIconContentView"]) {
+            if (result || node==root || NFBIconBlock(node)) return nil;
+            result=node;continue;
+        }
+        for (UIView *child in node.subviews) { if (nodes.count>=160) break;[nodes addObject:child]; }
+    }
+    return result;
+}
+static BOOL NFBIconTransition(UIView *icons,UIView *root) {
+    for (UIView *v=icons;v;v=v.superview) {
+        if (v.layer.animationKeys.count || (v!=icons && NFBIconBlock(v))) return YES;
+        if (v==root) break;
+    }
+    UIScrollView *pager=NFBDesktopPager(root);
+    return pager.tracking || pager.dragging || pager.decelerating || pager.layer.animationKeys.count;
+}
+static void NFBCheckHostedIcons(NFBDesktopSession *a,CFTimeInterval now) {
+    UIView *v=a.nfbInitialIcons;
+    if (!v || !a.moviePersistent || !a.startedHome || now<a.nfbNextIconCheck) return;
+    NSUInteger mask=NFBIconBlock(v);
+    if (!mask || a.movieParked || a.switcherFront || a.pendingApp.length || a.cardRequest.length ||
+        a.refreshScroll || a.pullIntent.until>now || a.panel.hidden || a.panel.alpha<.01 ||
+        v.superview!=a.nfbIconParent || v.window!=a.window || ![v isDescendantOfView:a.desktop] ||
+        a.panel.layer.animationKeys.count || NFBIconTransition(v,a.desktop)) { a.nfbIconMask=0;return; }
+    for (UIWindow *other in a.window.windowScene.windows) {
+        if (!other.hidden && other.alpha>.01 && [NSStringFromClass(other.class) isEqualToString:@"SBMainSwitcherWindow"]) {
+            a.nfbIconMask=0;return;
+        }
+    }
+    if (a.nfbIconMask!=mask || now-a.nfbHiddenSince>1.0) {
+        a.nfbIconMask=mask;a.nfbHiddenSince=now;
+        NFBDebugLog(@"movie-icons: pending session=%lu mask=%lu",(unsigned long)a.identifier,(unsigned long)mask);return;
+    }
+    if (now-a.nfbHiddenSince<.30) return;
+    a.nfbIconMask=0;a.nfbNextIconCheck=now+2;
+    NFBRevealIconContainer(v);
+    NFBDebugLog(@"movie-icons: repair session=%lu mask=%lu remaining=%lu",(unsigned long)a.identifier,(unsigned long)mask,(unsigned long)NFBIconBlock(v));
+}
+#ifdef NFB_DESKTOP_SIM_TEST
+void NFBTestIconSample95(double now) { if (session && !NFBDesktopLocked()) NFBCheckHostedIcons(session,now); }
+#endif
 @implementation NFBDesktopSession
 - (void)finishWidgetRefresh {
     UIScrollView *pager=self.refreshScroll; CGPoint offset=self.refreshOffset;
@@ -1465,7 +1531,7 @@ static UIView *NFBSystemWallpaperView(UIWindow *excluding) {
     if (NFBDesktopLocked()) {
         NFBCloseDesktopSplit(); return;
     }
-    if (NFBFollowSwitcher(self)) return;
+    if (NFBFollowSwitcher(self)) { self.nfbIconMask=0;return; }
     if (self.pendingApp.length) {
         NFBInvalidateWindowState();
         NFBWindowState *state=NFBCurrentWindowState();
@@ -1501,6 +1567,7 @@ static UIView *NFBSystemWallpaperView(UIWindow *excluding) {
             [self adoptDesktopAppearance];
         }];
     }
+    NFBCheckHostedIcons(self,CACurrentMediaTime());
     // Repair native interaction changes without overwriting the original state.
     [self adoptDesktopInteraction];
 }
@@ -1606,11 +1673,15 @@ static void NFBLogHomeReturn(NSString *phase, NSUInteger identifier, UIView *des
             if (!session) NFBLogHomeReturn(@"settled",returnedSession,returnedDesktop);
         });
     }
-    UIView *icons=self.borrowedIcons;
-    if (committed && !self.startedHome && self.mutated && icons &&
+    BOOL fromHome=self.startedHome && self.moviePersistent;
+    UIView *icons=fromHome ? self.nfbInitialIcons : self.borrowedIcons;
+    BOOL eligible=fromHome ? (icons && icons.superview==self.nfbIconParent && NFBIconBlock(icons)) :
+        (!self.startedHome && icons && (icons.hidden || icons.alpha<.01) &&
+        icons.hidden==self.iconWasHidden && fabs(icons.alpha-self.iconAlpha)<.001);
+    if (committed && eligible && self.mutated && icons &&
         self.desktop.superview==self.originalParent && self.desktop.window==self.window &&
-        [icons isDescendantOfView:self.desktop] && (icons.hidden || icons.alpha<.01) &&
-        icons.hidden==self.iconWasHidden && fabs(icons.alpha-self.iconAlpha)<.001) {
+        [icons isDescendantOfView:self.desktop]) {
+        NFBReturnMask=NFBIconBlock(icons);NFBReturnIconParent=icons.superview;
         NFBReturnedIcons=icons;NFBReturnedRoot=self.desktop;NFBReturnedWindow=self.window;
         NFBReturnedParent=self.originalParent;NFBHomeSamples=0;NFBReturnID=self.identifier;
         NFBReturnHidden=icons.hidden;NFBReturnAlpha=icons.alpha;
@@ -1681,11 +1752,12 @@ void NFBConfirmHomeIconReturn(BOOL unlockedHome) {
     UIWindow *host=NFBReturnedWindow;
     if (session || NFBReturnID!=desktopSequence || !icons || !root || !host ||
         root.superview!=NFBReturnedParent || root.window!=host || icons.window!=host ||
+        icons.superview!=NFBReturnIconParent || NFBIconBlock(icons)!=NFBReturnMask ||
         ![icons isDescendantOfView:root] || icons.hidden!=NFBReturnHidden || fabs(icons.alpha-NFBReturnAlpha)>.001) {
         NFBReturnID=0;return;
     }
     if (!unlockedHome || NFBDesktopLocked() || host.hidden || host.alpha<.01 || root.hidden || root.alpha<.01 ||
-        icons.layer.animationKeys.count || root.layer.animationKeys.count) { NFBHomeSamples=0;return; }
+        desktopReturnCover || NFBIconTransition(icons,root)) { NFBHomeSamples=0;return; }
     for (UIWindow *candidate in host.windowScene.windows) {
         if (!candidate.hidden && candidate.alpha>.01 && [NSStringFromClass(candidate.class) isEqualToString:@"SBMainSwitcherWindow"]) {
             NFBHomeSamples=0;return;
@@ -1693,10 +1765,7 @@ void NFBConfirmHomeIconReturn(BOOL unlockedHome) {
     }
     if (++NFBHomeSamples<2) return;
     NSUInteger token=NFBReturnID;NFBReturnID=0;
-    [UIView performWithoutAnimation:^{
-        if (NFBReturnHidden) icons.hidden=NO;
-        if (NFBReturnAlpha<.01) icons.alpha=1;
-    }];
+    NFBRevealIconContainer(icons);
     NFBDebugLog(@"home-icons: repaired session=%lu hidden=%d alpha=%.3f",(unsigned long)token,icons.hidden,icons.alpha);
     if (NFBDebugLoggingEnabled()) NFBLogHomeReturn(@"verified",token,root);
 }
@@ -1756,6 +1825,10 @@ BOOL NFBShowDesktopInSplit(UIView *anchor) {
         }
         NFBWindowState *state = NFBCurrentWindowState();
         next.startedHome = state.home;
+        if (next.startedHome) {
+            next.nfbInitialIcons=NFBInitialIconContainer(desktop);
+            next.nfbIconParent=next.nfbInitialIcons.superview;
+        }
         next.desktop = desktop; next.originalParent = desktop.superview; next.anchor = anchor;
         next.originalIndex = [desktop.superview.subviews indexOfObjectIdenticalTo:desktop];
         next.originalBounds = desktop.bounds; next.originalCenter = desktop.center;
