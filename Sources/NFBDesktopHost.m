@@ -1531,7 +1531,10 @@ void NFBTestIconSample95(double now) { if (session && !NFBDesktopLocked()) NFBCh
     if (NFBDesktopLocked()) {
         NFBCloseDesktopSplit(); return;
     }
-    if (NFBFollowSwitcher(self)) { self.nfbIconMask=0;return; }
+    if (NFBFollowSwitcher(self)) {
+        if (self.nfbIconMask) self.nfbIconMask=0;
+        return;
+    }
     if (self.pendingApp.length) {
         NFBInvalidateWindowState();
         NFBWindowState *state=NFBCurrentWindowState();
