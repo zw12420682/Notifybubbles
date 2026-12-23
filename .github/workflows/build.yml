@@ -131,7 +131,7 @@ jobs:
 
   build:
     needs: test
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 35
     strategy:
       fail-fast: false
