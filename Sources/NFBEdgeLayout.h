@@ -76,3 +76,23 @@ static inline NSArray<NSString *> *NFBVisibleEdgeAppsExcludingFullscreen(NSArray
     if (fullscreen.length) [eligible removeObject:fullscreen];
     return NFBVisibleEdgeApps(eligible, collapsed, unread);
 }
+
+// Bottom-first storage: the last entry is the top of the visual list.
+// System order determines membership, not the placement of surviving icons.
+static inline NSArray<NSString *> *NFBStableBackground96(NSArray<NSString *> *live,
+        NSArray<NSString *> *prior, NSString *focus, NSArray<NSString *> *visible) {
+    if (!live.count) return @[];
+    NSSet *allowed=[NSSet setWithArray:live];
+    NSMutableOrderedSet *rows=[NSMutableOrderedSet orderedSetWithArray:prior ?: @[]];
+    [rows intersectSet:allowed];
+    [rows addObjectsFromArray:live];
+    if (focus.length && [allowed containsObject:focus] && ![visible containsObject:focus]) {
+        // Keep the previously visible neighbours behind the promoted app,
+        // including when the user has scrolled away from the first page.
+        for (NSString *app in visible) if ([allowed containsObject:app]) {
+            [rows removeObject:app];[rows addObject:app];
+        }
+        [rows removeObject:focus];[rows addObject:focus];
+    }
+    return rows.array;
+}

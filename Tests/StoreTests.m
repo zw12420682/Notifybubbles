@@ -238,6 +238,19 @@ int main(void) {
         Check([NFBRecentBackgroundThree(edgeOrder, @[@"c", @"b", @"d", @"a"], @[@"c"]) isEqual:@[@"b", @"d", @"a"]],
               @"The original helper keeps its existing behaviour");
         NSArray *sixApps = @[@"a", @"b", @"c", @"d", @"e", @"f"];
+        NSArray *visible96=@[@"c",@"d",@"e",@"f"];
+        for (NSString *item in visible96) {
+            NSMutableArray *sys96=[sixApps mutableCopy];[sys96 removeObject:item];[sys96 addObject:item];
+            Check([NFBStableBackground96(sys96,sixApps,item,visible96) isEqual:sixApps],@"visible slot stays fixed after system reorder");
+        }
+        NSArray *promoted96=NFBStableBackground96(sixApps,sixApps,@"a",visible96);
+        Check([promoted96 isEqual:@[@"b",@"c",@"d",@"e",@"f",@"a"]],@"offscreen app becomes first");
+        Check([NFBStableBackground96(sixApps,promoted96,nil,@[]) isEqual:promoted96],@"late system refresh cannot undo order");
+        NSArray *scrolled96=@[@"a",@"b",@"c",@"d"];
+        Check([NFBStableBackground96(sixApps,sixApps,@"a",scrolled96) isEqual:sixApps],@"manual viewport counts");
+        Check([NFBStableBackground96(sixApps,sixApps,@"f",scrolled96) isEqual:@[@"e",@"a",@"b",@"c",@"d",@"f"]],@"offscreen after scroll retains neighbours");
+        Check([NFBStableBackground96(@[@"b",@"c",@"b"],sixApps,@"a",visible96) isEqual:@[@"b",@"c"]],@"removed apps never return");
+        Check([NFBStableBackground96([sixApps arrayByAddingObject:@"g"],sixApps,@"g",visible96).lastObject isEqual:@"g"],@"new app first");
         NSArray *four = NFBRecentFour(sixApps, sixApps, @[], @"b", @[]);
         Check([four isEqual:@[@"a", @"b", @"c", @"d"]], @"Only four actual members, not merely four visible rows");
         NSArray *next = NFBRecentFour(sixApps, @[@"d", @"a", @"b", @"c"], four, @"d", @[]);

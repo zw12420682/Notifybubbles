@@ -266,12 +266,9 @@ static double NFBNumber(NSString *key, double fallback) {
 @property(nonatomic) BOOL desktopActionParked;
 // Previous keyboard visibility, so only a dismissal re-runs the placement.
 @property(nonatomic) BOOL lastKeyboardUpForPlacement;
-// The app whose row the background viewport last scrolled to.
-@property(nonatomic, copy) NSString *lastFocusedBackgroundApp;
-// Set when a focus change arrived while the user was scrolling; the next
-// settled layout performs the deferred jump.
-@property(nonatomic) BOOL backgroundScrollPending;
-@property(nonatomic, copy) NSString *pendingBackgroundApp;
+@property(nonatomic,copy) NSArray<NSString *> *nfbBackgroundOrder;
+@property(nonatomic,copy) NSString *nfbBackgroundFocus;
+@property(nonatomic,copy) NSString *nfbPendingTop;
 // Set while laying out a background-area row: those icons never show a count.
 @property(nonatomic) BOOL suppressBadgeForFixedRow;
 // Collapsed fullscreen column: the control shares the rows' shift and alpha.
@@ -2053,9 +2050,6 @@ static NSString *NFBFrontmostAppID(void) {
     // both the desktop and fullscreen apps. No special current-app membership.
     BOOL halfHiddenColumn = collapsed && !split;
     NSString *active = NFBTrollVisibleApp() ?: floatingApp ?: (home ? nil : windowState.frontApp);
-    // The app the background viewport follows: the one on screen now, or none on
-    // the home screen. Captured here because the layout below reuses `active`.
-    NSString *focusedForeground = (collapsed && !home) ? active : nil;
     // Clearing unread must leave the column (and its background apps) exactly as
     // it was, so this one layout keeps the apps it is replacing until the
     // expanded hold has cleared. Pins and the app order live in the store and are
@@ -2116,6 +2110,31 @@ static NSString *NFBFrontmostAppID(void) {
     if (!collapse) for (NSString *app in self.lastSwitcher ?: @[])
         if (![self.dismissedSwitcher containsObject:app] && ![self.closingApps containsObject:app]) [liveSwitcher addObject:app];
     NSArray<NSString *> *recentGroup = collapse ? switcherGroup : liveSwitcher;
+    // Measure the previous viewport BEFORE the switcher snapshot changes rows.
+    UIScrollView *oldHost=self.edgeMode ? self.fixedBackgroundHost : self.rail;
+    BOOL moving96=oldHost.dragging || oldHost.decelerating || oldHost.tracking;
+    NSString *focus96=active.length ? active : nil;
+    BOOL changed96=focus96 && ![self.nfbBackgroundFocus isEqual:focus96];
+    BOOL eligible96=changed96 && [recentGroup containsObject:focus96] && !moving96;
+    NSMutableArray<NSString *> *visible96=[NSMutableArray array];
+    if (eligible96) {
+        for (NSString *app in self.nfbBackgroundOrder) {
+            UIView *row=self.buttons[app];
+            if (!oldHost || row.superview!=oldHost || row.hidden || row.bounds.size.height<=0) continue;
+            CGFloat radius=MAX(0,row.bounds.size.height/2-7);
+            if (row.center.y-radius>=CGRectGetMinY(oldHost.bounds)-.5 &&
+                row.center.y+radius<=CGRectGetMaxY(oldHost.bounds)+.5) [visible96 addObject:app];
+        }
+    }
+    if (![self.nfbPendingTop isEqual:focus96]) self.nfbPendingTop=nil;
+    if (!focus96) self.nfbBackgroundFocus=nil;
+    if (eligible96) {
+        self.nfbBackgroundFocus=focus96;
+        if (![visible96 containsObject:focus96]) self.nfbPendingTop=focus96;
+    }
+    recentGroup=NFBStableBackground96(recentGroup,self.nfbBackgroundOrder,eligible96?focus96:nil,visible96);
+    self.nfbBackgroundOrder=recentGroup;
+    BOOL top96=self.nfbPendingTop.length && [recentGroup.lastObject isEqual:self.nfbPendingTop];
     NSMutableOrderedSet<NSString *> *columnApps = [NSMutableOrderedSet orderedSet];
     if (collapse) {
         // Collapsed: unread first (top), recent backgrounds below it, so a newly
@@ -2446,44 +2465,12 @@ static NSString *NFBFrontmostAppID(void) {
         self.fixedBackgroundHost.contentSize = CGSizeMake(side, backgroundContent);
         self.fixedBackgroundHost.bounces = backgroundContent > fixedBackgroundFrame.size.height;
         self.fixedBackgroundHost.scrollEnabled = YES;
-        if (self.fixedBackgroundHost.dragging || self.fixedBackgroundHost.decelerating) {
-            // The jump waits for the finger to lift; the pending flag below keeps it.
-            if (![self.lastFocusedBackgroundApp isEqual:focusedForeground ?: @""]) {
-                self.backgroundScrollPending = YES;
-                self.pendingBackgroundApp = focusedForeground ?: @"";
-            }
-        } else {
-            CGFloat maxY = MAX(0, backgroundContent - fixedBackgroundFrame.size.height);
-            CGFloat offset = MAX(0, MIN(maxY, self.fixedBackgroundHost.contentOffset.y));
-            // Bring the app that is open now into view, but never move a row that
-            // is already fully visible (that would fight the user's scrolling).
-            BOOL focusedChanged = !(focusedForeground ?: @"").length ? NO :
-                ![self.lastFocusedBackgroundApp isEqual:focusedForeground ?: @""];
-            if (focusedChanged) {
-                // Remember the request even if it cannot run yet (the user is
-                // dragging); the next settled layout performs it.
-                self.backgroundScrollPending = YES;
-                self.pendingBackgroundApp = focusedForeground ?: @"";
-            }
-            if (self.backgroundScrollPending) {
-                double visibleHeight = fixedBackgroundFrame.size.height;
-                NSString *target = self.pendingBackgroundApp ?: @"";
-                NSUInteger pendingRow = [fixedApps indexOfObject:target];
-                if (pendingRow != NSNotFound) {
-                    double rowTop = NFBBackgroundRowTop(fixedApps.count, pendingRow, step);
-                    offset = NFBBackgroundScrollTarget(rowTop, side, offset,
-                        visibleHeight, backgroundContent);
-                } else {
-                    // No row of its own: land on the newest apps at the top.
-                    offset = 0;
-                }
-                self.lastFocusedBackgroundApp = target;
-                self.backgroundScrollPending = NO;
-                self.pendingBackgroundApp = nil;
-            }
-            if (self.fixedBackgroundHost.contentOffset.y != offset)
-                [self.fixedBackgroundHost setContentOffset:CGPointMake(0, offset)
-                    animated:!UIAccessibilityIsReduceMotionEnabled()];
+        if (!self.fixedBackgroundHost.dragging && !self.fixedBackgroundHost.decelerating && !self.fixedBackgroundHost.tracking) {
+            CGFloat maxY=MAX(0,backgroundContent-fixedBackgroundFrame.size.height);
+            CGFloat y=MAX(0,MIN(maxY,self.fixedBackgroundHost.contentOffset.y));
+            if (top96) { NFBSettleRailOffset(self.fixedBackgroundHost,0);self.nfbPendingTop=nil; }
+            else if (fabs(self.fixedBackgroundHost.contentOffset.y-y)>.01)
+                [self.fixedBackgroundHost setContentOffset:CGPointMake(0,y) animated:NO];
         }
         self.fixedBackgroundHost.alpha = 0.5;
         self.fixedBackgroundMaterial.alpha = 0.275;
@@ -2606,8 +2593,15 @@ static NSString *NFBFrontmostAppID(void) {
         NSUInteger activeIndex = [unreadScrollApps indexOfObject:active ?: @""];
         BOOL revealActive=activeIndex != NSNotFound && (attachmentChanged || orderChanged ||
                 ![self.lastRailActive isEqual:active] || keyboardUp != previousKeyboardUp || railSizeChanged);
+        if (!attachmentChanged && !orderChanged && !railSizeChanged && keyboardUp==previousKeyboardUp &&
+            eligible96 && [visible96 containsObject:focus96]) revealActive=NO;
         if (revealActive)
             offset = NFBRevealOffset(offset, height, contentHeight, NFBRowCenter(rowCount, activeIndex, step, side), side);
+        if (!collapse && top96 && activeIndex!=NSNotFound && !self.rail.tracking) {
+            // Unread-only rows can precede the first background icon.
+            offset=MIN(maxOffset,NFBBackgroundRowTop(rowCount,activeIndex,step));
+            revealActive=YES;self.nfbPendingTop=nil;
+        }
         self.lastRailActive = active;
         if (revealActive) {
             NFBSettleRailOffset(self.rail,offset);
@@ -3221,10 +3215,12 @@ static NSString *NFBFrontmostAppID(void) {
 }
 - (void)scrollViewDidEndDragging:(UIScrollView *)scrollView willDecelerate:(BOOL)decelerate {
     if (scrollView == self.rail || scrollView == self.favoritesRail || scrollView == self.fixedBackgroundHost) [self touchColumn];
+    if (!decelerate && (scrollView==self.fixedBackgroundHost || scrollView==self.rail)) [self setNeedsRefresh];
     if (scrollView == self.favoritesRail && !decelerate) [self saveFavoritePosition];
 }
 - (void)scrollViewDidEndDecelerating:(UIScrollView *)scrollView {
     if (scrollView == self.rail || scrollView == self.favoritesRail || scrollView == self.fixedBackgroundHost) [self touchColumn];
+    if (scrollView==self.fixedBackgroundHost || scrollView==self.rail) [self setNeedsRefresh];
     if (scrollView == self.favoritesRail) [self saveFavoritePosition];
 }
 - (void)singleTapped:(UITapGestureRecognizer *)gesture {
