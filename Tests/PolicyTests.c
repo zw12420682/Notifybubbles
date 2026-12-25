@@ -433,6 +433,10 @@ static void testBackgroundScrollTarget(void) {
 int main(void) {
     testBackgroundScrollTarget();
     testBackgroundRowTop();
+    check(fabs(NFBSharedRailOffset97(83.2,41.6,57,500)-114)<.001,"same third row across widths");
+    check(fabs(NFBSharedRailOffset97(85.5,57,41.6,500)-62.4)<.001,"fractional scroll roundtrip");
+    check(NFBSharedRailOffset97(199,42,42,120)==120,"clamp after closing apps");
+    check(NFBSharedRailOffset97(199,0,42,120)==0,"fresh viewport starts at top");
     testSplitRowCap();
     testFixedBackgroundSections();
     testDesktopActionAnimation();

@@ -2076,42 +2076,19 @@ static NSString *NFBFrontmostAppID(void) {
     for (NSString *app in apps)
         if ([self.store countForApp:app] > 0 && ![self.closingApps containsObject:app]) [notified addObject:app];
     self.notifiedCount = notified.count;
-    // Unread apps first (including unread favorites, which stay in the main
-    // column even though the favorites rail is hidden), then the split's recent
-    // background apps.
-    // Collapsed edge column: unread apps on top, the recent-background group
-    // below them, so a newly opened app lands at the bottom of the column and
-    // stacks upward like before. Split and expanded keep the original order.
-    NSMutableArray<NSString *> *background = [NSMutableArray array];
-    for (NSString *app in apps)
-        if ([self.lastSwitcher containsObject:app] || [app isEqual:active]) [background addObject:app];
-    // Membership order only needs the resolved split state, not the plan's
-    // isfinite-sanitised variant, so this is safe before splitNow is declared.
-    BOOL collapse = !split && !self.edgeExpanded;
-    // The collapsed column hides the favorites rail, so favorites must stay
-    // reachable there as ordinary background apps; split/expanded keep excluding them.
-    // Collapsed: the background area mirrors the real app switcher, ignores
-    // favorites and never repeats an app that already has an unread row. One app
-    // therefore appears exactly once. Split/expanded keep the shipped group.
-    NSMutableArray<NSString *> *switcherGroup = [NSMutableArray array];
-    if (collapse) {
-        // The switcher's own order runs oldest first, rightmost (newest) card
-        // last, so replaying it puts the newest at the bottom of the column.
-        for (NSString *app in self.lastSwitcher ?: @[]) {
-            if ([notified containsObject:app]) continue;
-            if ([self.dismissedSwitcher containsObject:app] || [self.closingApps containsObject:app]) continue;
-            if ([switcherGroup containsObject:app]) continue;
-            [switcherGroup addObject:app];
-        }
+    // One bottom-first membership list for edge, expanded and split modes.
+    BOOL collapse=collapsed;
+    NSMutableArray<NSString *> *switcherGroup=[NSMutableArray array];
+    for (NSString *app in self.lastSwitcher ?: @[]) {
+        if ([notified containsObject:app]) continue;
+        if ([self.dismissedSwitcher containsObject:app] || [self.closingApps containsObject:app]) continue;
+        if (![switcherGroup containsObject:app]) [switcherGroup addObject:app];
     }
-    // Every column now lists the real app switcher; the split/expanded column only
-    // shows a capped viewport and scrolls the rest.
-    NSMutableArray<NSString *> *liveSwitcher = [NSMutableArray array];
-    if (!collapse) for (NSString *app in self.lastSwitcher ?: @[])
-        if (![self.dismissedSwitcher containsObject:app] && ![self.closingApps containsObject:app]) [liveSwitcher addObject:app];
-    NSArray<NSString *> *recentGroup = collapse ? switcherGroup : liveSwitcher;
+    NSArray<NSString *> *recentGroup=switcherGroup;
     // Measure the previous viewport BEFORE the switcher snapshot changes rows.
-    UIScrollView *oldHost=self.edgeMode ? self.fixedBackgroundHost : self.rail;
+    UIScrollView *oldHost=self.fixedBackgroundHost;
+    CGFloat oldStep97=oldHost.contentSize.width-5;
+    CGFloat oldOffset97=oldHost.contentOffset.y;
     BOOL moving96=oldHost.dragging || oldHost.decelerating || oldHost.tracking;
     NSString *focus96=active.length ? active : nil;
     BOOL changed96=focus96 && ![self.nfbBackgroundFocus isEqual:focus96];
@@ -2135,23 +2112,9 @@ static NSString *NFBFrontmostAppID(void) {
     recentGroup=NFBStableBackground96(recentGroup,self.nfbBackgroundOrder,eligible96?focus96:nil,visible96);
     self.nfbBackgroundOrder=recentGroup;
     BOOL top96=self.nfbPendingTop.length && [recentGroup.lastObject isEqual:self.nfbPendingTop];
-    NSMutableOrderedSet<NSString *> *columnApps = [NSMutableOrderedSet orderedSet];
-    if (collapse) {
-        // Collapsed: unread first (top), recent backgrounds below it, so a newly
-        // opened app joins at the bottom and stacks upward.
-        [columnApps addObjectsFromArray:notified];
-        [columnApps addObjectsFromArray:recentGroup];
-    } else {
-        // Split and expanded keep the shipped order: backgrounds first.
-        [columnApps addObjectsFromArray:recentGroup];
-        [columnApps addObjectsFromArray:notified];
-    }
-    NSArray<NSString *> *railApps = columnApps.array;
-    BOOL separateEdgeSections = collapsed;
-    NSArray<NSString *> *fixedApps = separateEdgeSections ? recentGroup : @[];
-    NSMutableArray<NSString *> *scrollingApps = [railApps mutableCopy];
-    if (separateEdgeSections) [scrollingApps removeObjectsInArray:fixedApps];
-    NSArray<NSString *> *unreadScrollApps = separateEdgeSections ? scrollingApps : railApps;
+    NSArray<NSString *> *fixedApps=recentGroup;
+    NSArray<NSString *> *unreadScrollApps=notified;
+    NSArray<NSString *> *railApps=[notified arrayByAddingObjectsFromArray:fixedApps];
     NSMutableArray<NSString *> *displayApps = [railApps mutableCopy];
     if (self.closingApps.count) {
         CFTimeInterval traceNow = CACurrentMediaTime();
@@ -2333,7 +2296,7 @@ static NSString *NFBFrontmostAppID(void) {
     // it keeps only the unread apps and the collapse control: no X, no favorites.
     BOOL hideFavorites = !(splitNow || self.edgeExpanded);
     BOOL splitUsable = splitNow;
-    NSUInteger columnRows = unreadScrollApps.count;
+    NSUInteger columnRows = collapse ? unreadScrollApps.count : railApps.count;
     // The plan takes a platform-neutral inset struct; being field-compatible with
     // UIEdgeInsets means this stays a plain value copy.
     NFBRailInsets planSafe = { safe.top, safe.left, safe.bottom, safe.right };
@@ -2411,19 +2374,16 @@ static NSString *NFBFrontmostAppID(void) {
     // One column width: the rail never widens, every row stays at side/2 in it.
     CGFloat railFrameWidth = CGRectGetWidth(railFrame);
     CGRect fixedBackgroundFrame = CGRectZero;
-    if (separateEdgeSections) {
-        // Use the column's anchored screen span; only the upper notification
-        // viewport scrolls. The fixed background group is never a scroll child.
-        // Fixed viewports: unread shows three rows, backgrounds four. Do not
-        // anchor to the screen bottom; the span is the column budget only.
-        double span = MAX(0, CGRectGetHeight(bounds) - MAX(safe.bottom, 12) - plan.rowsTop);
-        NFBEdgeSections sections = NFBEdgeSectionLayout(span, side, step,
-            unreadScrollApps.count, fixedApps.count);
-        height = sections.unreadHeight;
-        railFrame = CGRectMake(railFrame.origin.x, plan.rowsTop, railFrame.size.width, height);
-        fixedBackgroundFrame = CGRectMake(railFrame.origin.x,
-            plan.rowsTop + sections.backgroundOffset, railFrame.size.width, sections.backgroundHeight);
-    }
+    // Preserve the plan's favorites and split floor; unread and background
+    // rows now scroll independently in every mode.
+    CGFloat start97=collapse ? plan.rowsTop : CGRectGetMinY(plan.rail);
+    CGFloat floor97=CGRectGetHeight(bounds)-MAX(safe.bottom,12);
+    if (splitNow) floor97=MIN(floor97,CGRectGetMaxY(splitA)-CGRectGetHeight(splitA)*.05);
+    CGFloat span97=MAX(0,floor97-start97);
+    NFBEdgeSections sections=NFBEdgeSectionLayout(span97,side,step,unreadScrollApps.count,fixedApps.count);
+    height=sections.unreadHeight;
+    railFrame=CGRectMake(railFrame.origin.x,start97,railFrame.size.width,height);
+    fixedBackgroundFrame=CGRectMake(railFrame.origin.x,start97+sections.backgroundOffset,railFrame.size.width,sections.backgroundHeight);
     if (!self.fixedBackgroundHost) {
         self.fixedBackgroundMaterial = [[UIVisualEffectView alloc]
             initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemThinMaterial]];
@@ -2444,14 +2404,15 @@ static NSString *NFBFrontmostAppID(void) {
         [root addSubview:self.fixedBackgroundMaterial];
         [root addSubview:self.fixedBackgroundHost];
     }
-    BOOL fixedVisible = separateEdgeSections && fixedApps.count > 0;
+    self.backgroundUnfoldSwipe.enabled=collapse;
+    BOOL fixedVisible = fixedApps.count>0 && fixedBackgroundFrame.size.height>0;
     self.fixedBackgroundHost.hidden = !fixedVisible;
     self.fixedBackgroundMaterial.hidden = !fixedVisible;
     self.fixedBackgroundHost.userInteractionEnabled = fixedVisible;
     if (fixedVisible) {
-        CGRect fixedMaterial = CGRectInset(fixedBackgroundFrame, 5, 0);
+        CGRect fixedMaterial = collapse ? CGRectInset(fixedBackgroundFrame, 5, 0) : fixedBackgroundFrame;
         self.fixedBackgroundMaterial.layer.cornerRadius = MIN(14, side / 4);
-        if (!CGRectEqualToRect(self.fixedBackgroundHost.frame, fixedBackgroundFrame)) {
+        if (!CGRectEqualToRect(self.fixedBackgroundHost.frame, fixedBackgroundFrame) || !CGRectEqualToRect(self.fixedBackgroundMaterial.frame,fixedMaterial)) {
             [UIView animateWithDuration:UIAccessibilityIsReduceMotionEnabled() ? 0 : NFBMotion
                 delay:0 options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionAllowUserInteraction
                 animations:^{
@@ -2467,19 +2428,19 @@ static NSString *NFBFrontmostAppID(void) {
         self.fixedBackgroundHost.scrollEnabled = YES;
         if (!self.fixedBackgroundHost.dragging && !self.fixedBackgroundHost.decelerating && !self.fixedBackgroundHost.tracking) {
             CGFloat maxY=MAX(0,backgroundContent-fixedBackgroundFrame.size.height);
-            CGFloat y=MAX(0,MIN(maxY,self.fixedBackgroundHost.contentOffset.y));
+            CGFloat y=NFBSharedRailOffset97(oldOffset97,oldStep97,step,maxY);
             if (top96) { NFBSettleRailOffset(self.fixedBackgroundHost,0);self.nfbPendingTop=nil; }
             else if (fabs(self.fixedBackgroundHost.contentOffset.y-y)>.01)
                 [self.fixedBackgroundHost setContentOffset:CGPointMake(0,y) animated:NO];
         }
-        self.fixedBackgroundHost.alpha = 0.5;
-        self.fixedBackgroundMaterial.alpha = 0.275;
+        self.fixedBackgroundHost.alpha = collapse ? 0.5 : 1;
+        self.fixedBackgroundMaterial.alpha = collapse ? 0.275 : 0.55;
     }
 
     NSTimeInterval layoutDuration = UIAccessibilityIsReduceMotionEnabled() ? 0 : (attachmentChanged ? 0.35 : (splitNow ? 0.16 : NFBMotion));
     BOOL edgeMode = collapse;
     self.edgeMode = edgeMode;
-    NSUInteger rowCount = columnRows;
+    NSUInteger rowCount = unreadScrollApps.count;
     CGFloat contentHeight = rowCount ? (rowCount - 1) * step + side : 0;
     // Same-round reuse: when the watcher already probed in this round, this pass
     // reads its answer instead of asking SpringBoard again.
@@ -2551,7 +2512,7 @@ static NSString *NFBFrontmostAppID(void) {
     // Split and expanded columns must also clip rows that scroll beyond their
     // viewport, otherwise they paint over the neighboring favorites section.
     self.rail.clipsToBounds = YES;
-    self.rail.scrollEnabled = !separateEdgeSections || height > 0;
+    self.rail.scrollEnabled = height > 0;
     self.rail.alwaysBounceVertical = contentHeight > height;
     self.rail.showsVerticalScrollIndicator = NO;
     // Only a real change starts an animation: re-submitting the same frame/alpha
@@ -2593,15 +2554,8 @@ static NSString *NFBFrontmostAppID(void) {
         NSUInteger activeIndex = [unreadScrollApps indexOfObject:active ?: @""];
         BOOL revealActive=activeIndex != NSNotFound && (attachmentChanged || orderChanged ||
                 ![self.lastRailActive isEqual:active] || keyboardUp != previousKeyboardUp || railSizeChanged);
-        if (!attachmentChanged && !orderChanged && !railSizeChanged && keyboardUp==previousKeyboardUp &&
-            eligible96 && [visible96 containsObject:focus96]) revealActive=NO;
         if (revealActive)
             offset = NFBRevealOffset(offset, height, contentHeight, NFBRowCenter(rowCount, activeIndex, step, side), side);
-        if (!collapse && top96 && activeIndex!=NSNotFound && !self.rail.tracking) {
-            // Unread-only rows can precede the first background icon.
-            offset=MIN(maxOffset,NFBBackgroundRowTop(rowCount,activeIndex,step));
-            revealActive=YES;self.nfbPendingTop=nil;
-        }
         self.lastRailActive = active;
         if (revealActive) {
             NFBSettleRailOffset(self.rail,offset);
@@ -2611,7 +2565,7 @@ static NSString *NFBFrontmostAppID(void) {
     }
     [displayApps enumerateObjectsUsingBlock:^(NSString *appID, __unused NSUInteger index, __unused BOOL *stop) {
         NSUInteger rowIndex = [unreadScrollApps indexOfObject:appID];
-        BOOL fixedRow = separateEdgeSections && [fixedApps containsObject:appID];
+        BOOL fixedRow = [fixedApps containsObject:appID];
         self.suppressBadgeForFixedRow = fixedRow;
         if (fixedRow) rowIndex = [fixedApps indexOfObject:appID];
         UIView *parent = fixedRow ? self.fixedBackgroundHost : self.rail;

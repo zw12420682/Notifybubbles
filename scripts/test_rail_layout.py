@@ -142,16 +142,15 @@ if "NFBHalfHiddenBubbleX" in geometry or "NFBCollapsedEdgeRailFrameX" in geometr
 # Recent-background membership must also survive collapsed edge mode.
 if "BOOL halfHiddenColumn = collapsed && !split;" not in manager:
     problems.append("all collapsed edge states must use the half-hidden geometry")
-if "NSArray<NSString *> *recentGroup = collapse" not in manager:
-    problems.append("collapsed membership must be chosen separately from split/expanded")
-if "for (NSString *app in self.lastSwitcher ?: @[]) {" not in manager:
-    problems.append("collapsed backgrounds must mirror the real switcher")
-if "[notified containsObject:app]) continue;" not in manager:
-    problems.append("an app with unread must not repeat in the background area")
-if manager.count("[columnApps addObjectsFromArray:recentGroup];") != 2:
-    problems.append("the shared background group must feed both branches")
-if "if (collapse) {" not in manager:
-    problems.append("collapsed membership must be ordered separately from split/expanded")
+group=manager.split('BOOL collapse=collapsed;',1)[1].split('NSMutableArray<NSString *> *displayApps',1)[0]
+for token in ['for (NSString *app in self.lastSwitcher ?: @[]) {','[notified containsObject:app]) continue;',
+              'NSArray<NSString *> *recentGroup=switcherGroup;', 'fixedApps=recentGroup;', 'unreadScrollApps=notified;',
+              'UIScrollView *oldHost=self.fixedBackgroundHost;', 'NFBStableBackground96(']:
+    if token not in group: problems.append('shared rail missing '+token)
+if 'if (collapse)' in group or 'liveSwitcher' in group or 'separateEdgeSections' in manager:
+    problems.append('split and edge cannot use separate background membership')
+for token in ['NFBSharedRailOffset97(oldOffset97,oldStep97,step,maxY)', 'BOOL fixedRow = [fixedApps containsObject:appID];','self.backgroundUnfoldSwipe.enabled=collapse;']:
+    if token not in manager: problems.append('shared background viewport missing '+token)
 if "columnApps addObject:fullscreenApp" in manager:
     problems.append("the special fullscreen app row must not be reintroduced")
 if "NFBCurrentWindowState()" not in manager:
