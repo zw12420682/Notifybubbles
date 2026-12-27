@@ -261,3 +261,5 @@ jobs:
             echo ''
             echo '按设备实际情况安装其中一个，不要同时安装两个。'
           } >> "$GITHUB_STEP_SUMMARY"
+
+# Retry after hosted Intel runner allocation failed.
