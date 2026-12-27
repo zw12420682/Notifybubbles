@@ -23,3 +23,9 @@ static inline NSArray<NSString *> *NFBSlots100(NSArray<NSString *> *slots,NSStri
     if (oldMini.length && ![oldMini isEqual:next]) return NFBDeckExchange(slots,oldMini,next);
     NSMutableArray *left=[slots mutableCopy];[left removeObject:next];return left;
 }
+
+static inline NSArray<NSString *> *NFBPlace101(NSArray<NSString *> *slots, NSString *next, NSString *old) {
+    if (next.length && [slots containsObject:next]) return NFBSlots100(slots,next,old);
+    if (old.length && ![old isEqual:next] && ![slots containsObject:old] && slots.count<3) return [slots arrayByAddingObject:old];
+    return slots;
+}

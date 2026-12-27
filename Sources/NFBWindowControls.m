@@ -484,25 +484,19 @@ UIView *NFBHomeSwipeCloseWindow(void) {
 static NSUInteger NFBSwipeSession,NFBSwipeEpoch;
 static CFTimeInterval NFBSwipeUntil;
 static __weak UIView *NFBSwipePane;
-static NSString *NFBClosedMiniApp100;
-static CFTimeInterval NFBClosedAt100;
-BOOL NFBMiniSwipeMatched100(NSString *app,CFTimeInterval since) {
-    return app.length && [NFBClosedMiniApp100 isEqual:app] && NFBClosedAt100>=since && CACurrentMediaTime()-NFBClosedAt100<2.5;
-}
 BOOL NFBCloseHomeSwipeWindow(UIView *window) {
     if (!NSThread.isMainThread || !window) return NO;
     @try {
         NFBInvalidateWindowState();
         if (NFBHomeSwipeCloseWindow() != window) return NO;
+        if (NFBHandleMiniSwipe101(window)) return YES;
         UIView *region = NFBCheckedObject(window, @"rightTouchRegion");
         if (![region isKindOfClass:UIView.class] || ![region isDescendantOfView:window]) return NO;
         NFBRightEdgeTap *tap = [NFBRightEdgeTap new]; tap.edgeRegion = region;
         [NFBSplitCoordinator.shared beginUserWindowOperation];
         NSUInteger sid=NFBMovieOwnsDesktopSession() && NFBMovieDesktopParked() ? NFBDesktopSessionIdentifier() : 0;
         NSUInteger op=NFBSplitCoordinator.shared.operationEpoch;
-        NSString *swiped100=[appOfWindow(window) copy];
         BOOL closed = NFBDispatchRightEdgeTap(window, tap);
-        if (closed) { NFBClosedMiniApp100=swiped100;NFBClosedAt100=CACurrentMediaTime(); }
         if (closed && sid && sid==NFBDesktopSessionIdentifier() && op==NFBSplitCoordinator.shared.operationEpoch) {
             NFBSwipeSession=sid;NFBSwipeEpoch=op;NFBSwipePane=window;NFBSwipeUntil=CACurrentMediaTime()+.9;
         }

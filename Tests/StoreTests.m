@@ -247,6 +247,11 @@ int main(void) {
         Check([NFBSlots100(round100,@"active",@"b") isEqual:recent99],@"repeat swap returns same slots");
         Check([NFBSlots100(recent99,@"b",nil) isEqual:@[@"c",@"a"]],@"vacant lower never reinserts closed app");
         Check([NFBSlots100(recent99,@"external",@"old") count]==3,@"no fourth slot");
+        Check([NFBPlace101(@[],nil,@"A") isEqual:@[@"A"]],@"first swipe stores A");
+        Check([NFBPlace101(@[@"A"],@"C",@"B") isEqual:@[@"A",@"B"]],@"right rail parks previous");
+        Check([NFBPlace101(@[@"A",@"B",@"C"],@"B",@"D") isEqual:@[@"A",@"D",@"C"]],@"exchange middle");
+        Check([NFBPlace101(@[@"A",@"B"],@"A",nil) isEqual:@[@"B"]],@"vacant lower");
+        Check([NFBPlace101(@[@"A",@"B",@"C"],nil,@"D") count]==3,@"never exceed capacity");
         NSArray *slots98=@[@"wechat",@"settings",@"shop",@"music"];
         NSArray *after98=NFBDeckExchange(slots98,@"news",@"settings");
         Check([after98 isEqual:@[@"wechat",@"news",@"shop",@"music"]],@"swap into exact tapped slot");
