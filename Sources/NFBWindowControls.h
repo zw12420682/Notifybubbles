@@ -47,3 +47,6 @@ BOOL NFBRecheckMovieDesktopAfterCleanup(NSArray<NSString *> *clearedApps);
 @end
 NFBOpenWindowObservation *NFBCaptureOpenWindows(void);
 BOOL NFBApplyMovieObservation(BOOL enabled, NFBOpenWindowObservation *observation);
+
+BOOL NFBMiniSwipeMatched100(NSString *app,CFTimeInterval since);
+void NFBRearmMiniPlacement100(UIView *target,NSString *app);

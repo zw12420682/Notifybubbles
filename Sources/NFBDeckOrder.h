@@ -16,3 +16,10 @@ static inline NSArray<NSString *> *NFBMiniRecent99(NSArray<NSString *> *apps,NSS
     }
     return result.array;
 }
+
+// Only a real slot may exchange. Non-slot launches must not append a fourth app.
+static inline NSArray<NSString *> *NFBSlots100(NSArray<NSString *> *slots,NSString *next,NSString *oldMini) {
+    if (!next.length || ![slots containsObject:next]) return slots;
+    if (oldMini.length && ![oldMini isEqual:next]) return NFBDeckExchange(slots,oldMini,next);
+    NSMutableArray *left=[slots mutableCopy];[left removeObject:next];return left;
+}

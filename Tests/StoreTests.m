@@ -242,6 +242,11 @@ int main(void) {
         Check([recent99 isEqual:@[@"c",@"b",@"a"]],@"three latest unique apps excluding main and desktop");
         Check([NFBDeckExchange(recent99,@"active",@"b") isEqual:@[@"c",@"active",@"a"]],@"native middle swap");
         Check(NFBMiniRecent99(@[@"one",@"two"],@"two",nil,nil).count==1,@"never pad missing minis");
+        Check([NFBSlots100(recent99,@"calendar",nil) isEqual:recent99],@"external lower change must keep all mini slots");
+        NSArray *round100=NFBSlots100(recent99,@"b",@"active");
+        Check([NFBSlots100(round100,@"active",@"b") isEqual:recent99],@"repeat swap returns same slots");
+        Check([NFBSlots100(recent99,@"b",nil) isEqual:@[@"c",@"a"]],@"vacant lower never reinserts closed app");
+        Check([NFBSlots100(recent99,@"external",@"old") count]==3,@"no fourth slot");
         NSArray *slots98=@[@"wechat",@"settings",@"shop",@"music"];
         NSArray *after98=NFBDeckExchange(slots98,@"news",@"settings");
         Check([after98 isEqual:@[@"wechat",@"news",@"shop",@"music"]],@"swap into exact tapped slot");
