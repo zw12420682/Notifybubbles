@@ -40,4 +40,3 @@ void NFBPublishMovieTouchWindows(NSArray<UIView *> *windows, NSUInteger desktopS
 void NFBCloseMovieDesktopWithTransition(NSUInteger identifier);
 void NFBUpdateDesktopReturnTransition(BOOL allowed);
 
-NSDictionary *NFBDeckPreviews(UIWindowScene *scene,NSArray<NSString *> *apps);

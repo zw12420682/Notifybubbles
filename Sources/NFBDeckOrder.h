@@ -7,3 +7,12 @@ static inline NSArray<NSString *> *NFBDeckExchange(NSArray<NSString *> *rows,NSS
     if (index!=NSNotFound) result[index]=old; else [result addObject:old];
     return result;
 }
+
+static inline NSArray<NSString *> *NFBMiniRecent99(NSArray<NSString *> *apps,NSString *main,NSSet *closing,NSSet *dismissed) {
+    NSMutableOrderedSet *result=[NSMutableOrderedSet orderedSet];
+    for (NSString *app in apps.reverseObjectEnumerator) {
+        if (!app.length || [app isEqual:main] || [app isEqual:@"com.apple.springboard"] || [closing containsObject:app] || [dismissed containsObject:app]) continue;
+        [result addObject:app];if (result.count==3) break;
+    }
+    return result.array;
+}

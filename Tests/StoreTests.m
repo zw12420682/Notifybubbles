@@ -238,6 +238,10 @@ int main(void) {
                isEqual:@[@"b", @"d", @"a"]], @"Split/expanded background group still excludes favorites");
         Check([NFBRecentBackgroundThree(edgeOrder, @[@"c", @"b", @"d", @"a"], @[@"c"]) isEqual:@[@"b", @"d", @"a"]],
               @"The original helper keeps its existing behaviour");
+        NSArray *recent99=NFBMiniRecent99(@[@"older",@"a",@"b",@"b",@"c",@"active",@"closed",@"com.apple.springboard"],@"active",[NSSet setWithObject:@"closed"],nil);
+        Check([recent99 isEqual:@[@"c",@"b",@"a"]],@"three latest unique apps excluding main and desktop");
+        Check([NFBDeckExchange(recent99,@"active",@"b") isEqual:@[@"c",@"active",@"a"]],@"native middle swap");
+        Check(NFBMiniRecent99(@[@"one",@"two"],@"two",nil,nil).count==1,@"never pad missing minis");
         NSArray *slots98=@[@"wechat",@"settings",@"shop",@"music"];
         NSArray *after98=NFBDeckExchange(slots98,@"news",@"settings");
         Check([after98 isEqual:@[@"wechat",@"news",@"shop",@"music"]],@"swap into exact tapped slot");
