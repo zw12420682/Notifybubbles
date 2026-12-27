@@ -1,3 +1,4 @@
+#import "NFBDeckOrder.h"
 #import "NFBLayoutLogGate.h"
 #import "NFBRailScrolling.h"
 #import "NFBDesktopHost.h"
@@ -194,6 +195,13 @@ static double NFBNumber(NSString *key, double fallback) {
 @interface NFBManager () <UIScrollViewDelegate, UIGestureRecognizerDelegate, NFBRailHitDelegate>
 @property(nonatomic, strong) NFBStore *store;
 @property(nonatomic, strong) NFBWindow *window;
+@property(nonatomic) BOOL nfbDeckOn;
+@property(nonatomic,strong) UIScrollView *nfbDeck;
+@property(nonatomic,copy) NSArray<NSString *> *nfbSlots;
+@property(nonatomic,copy) NSString *nfbMain,*nfbWanted;
+@property(nonatomic) CFTimeInterval nfbDeckDeadline,nfbConfirmedAt,nfbDeckMiss,nfbKeepUntil;
+- (void)nfbStopDeck;
+- (id)iconForApp:(NSString *)appID;
 @property(nonatomic, strong) NFBRail *rail;
 @property(nonatomic, strong) NFBRail *fixedBackgroundHost;
 @property(nonatomic, strong) UIVisualEffectView *fixedBackgroundMaterial;
@@ -597,6 +605,7 @@ static BOOL edgeRailHugging(BOOL halfHidden, BOOL expanded) {
     [favoriteOrder addObjectsFromArray:selected.array];
     self.favoriteApps = favoriteOrder.array;
     if (!self.enabled) {
+        [self nfbStopDeck];
         [NFBSplitCoordinator.shared closeDesktop];
         NFBSetCaptureHidden(self.window.rootViewController.view, NO);
         [self.timer invalidate]; self.timer = nil; [self clear];
@@ -1024,6 +1033,118 @@ static NSString *NFBFrontmostAppID(void) {
     [self.window bringSubviewToFront:self.railStowHandle];
     NFBSetCaptureHidden(self.railStowHandle,self.hideInScreenshots);
 }
+- (void)nfbStopDeck {
+    [self.nfbDeck removeFromSuperview];self.nfbDeck=nil;self.nfbSlots=nil;self.nfbMain=nil;
+    self.nfbWanted=nil;self.nfbDeckOn=NO;self.nfbDeckMiss=0;self.nfbConfirmedAt=0;self.nfbKeepUntil=0;
+}
+- (void)nfbDeckTap:(UIButton *)button {
+    NSString *app=button.accessibilityIdentifier;
+    if (!self.nfbDeckOn || !self.enabled || [self isLocked] || self.nfbWanted || self.nfbDeck.hidden ||
+        button.superview!=self.nfbDeck || ![self.nfbSlots containsObject:app] || NFBSplitCoordinator.shared.movieActive ||
+        NFBDesktopSplitActive() || NFBKeyboardVisible() || ![self.nfbMain isEqual:NFBSplitAttachmentApp()] ||
+        ![self.nfbMain isEqual:NFBTrollVisibleApp()] || [self.closingApps containsObject:app] ||
+        [self.dismissedSwitcher containsObject:app] || ![self acceptGestureForKey:@"nfbDeckTap"]) return;
+    [NFBSplitCoordinator.shared beginUserWindowOperation];
+    self.nfbWanted=app; self.nfbDeckDeadline=CACurrentMediaTime()+3; self.nfbConfirmedAt=0;
+    NFBResetSplitPlacement();NFBInvalidateWindowState();
+    BOOL front=!NFBCurrentWindowState().home && [NFBCurrentWindowState().frontApp isEqual:app];
+    BOOL sent=front ? NFBSplitTrollFrontmostApp() : NFBOpenTrollApp(app);
+    NFBDebugLog(@"deck98: request %@ -> %@ sent=%d",self.nfbMain,app,sent);
+    if (!sent) { self.nfbWanted=nil;[self showOpenNotice:@"切换未提交，保留当前卡片"];return; }
+    __weak typeof(self) weakSelf=self;
+    for (NSNumber *delay in @[@.12,@.32,@.58,@1.1,@2.1,@3.1]) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(delay.doubleValue*NSEC_PER_SEC)),dispatch_get_main_queue(),^{
+            if ([weakSelf.nfbWanted isEqual:app]) [weakSelf setNeedsRefresh];
+        });
+    }
+}
+- (void)nfbUpdateDeck:(NFBSplitSnapshot *)snap {
+    if (!self.nfbDeckOn) return;
+    if (!self.enabled || [self isLocked] || NFBSplitCoordinator.shared.movieActive || snap.upperLandscape || NFBDesktopSplitActive()) {
+        [self nfbStopDeck];return;
+    }
+    CFTimeInterval now=CACurrentMediaTime();NSString *current=snap.lowerApp;
+    CGRect frame=snap.lowerFrame;
+    BOOL valid=snap.lowerWindow.window && current.length && !NFBIsSystemDesktop(current) &&
+        [current isEqual:NFBTrollVisibleApp()] && !CGRectIsNull(frame) && isfinite(frame.origin.y) && frame.size.width>=100 && frame.size.height>=150;
+    if (!valid) {
+        self.nfbDeck.hidden=YES;self.nfbConfirmedAt=0;
+        if (!self.nfbDeckMiss) self.nfbDeckMiss=now;
+        if (now-self.nfbDeckMiss>(self.nfbWanted?3.2:.65)) [self nfbStopDeck];
+        return;
+    }
+    self.nfbDeckMiss=0;
+    if (self.nfbWanted && now>=self.nfbDeckDeadline) {
+        self.nfbWanted=nil;self.nfbConfirmedAt=0;
+        if ([current isEqual:self.nfbMain]) [self showOpenNotice:@"未检测到新分屏，卡片位置已保留"];
+    }
+    if (self.nfbWanted) {
+        if (![current isEqual:self.nfbWanted]) { self.nfbConfirmedAt=0;return; }
+        if (!self.nfbConfirmedAt) { self.nfbConfirmedAt=now;return; }
+        if (now-self.nfbConfirmedAt<.16) return;
+        self.nfbWanted=nil;self.nfbConfirmedAt=0;
+    }
+    BOOL swap=self.nfbMain.length && ![self.nfbMain isEqual:current];
+    NSArray *rows=self.nfbSlots;
+    if (swap) {
+        rows=NFBDeckExchange(rows,self.nfbMain,current);
+        self.nfbKeepUntil=now+3;
+        NFBDebugLog(@"deck98: commit %@ -> %@ slot=%lu",self.nfbMain,current,(unsigned long)[self.nfbSlots indexOfObject:current]);
+    }
+    self.nfbMain=current;
+    NSMutableOrderedSet *live=[NSMutableOrderedSet orderedSet];
+    for (NSString *app in self.lastSwitcher.reverseObjectEnumerator) {
+        if (![app isEqual:current] && !NFBIsSystemDesktop(app) && ![self.closingApps containsObject:app] && ![self.dismissedSwitcher containsObject:app]) [live addObject:app];
+    }
+    NSMutableOrderedSet *order=[NSMutableOrderedSet orderedSetWithArray:rows ?: @[]];
+    if (now>=self.nfbKeepUntil) [order intersectSet:live.set];
+    [order removeObject:current];[order addObjectsFromArray:live.array];
+    UIView *root=self.window.rootViewController.view;
+    CGFloat width=root.bounds.size.width,top=MAX(root.safeAreaInsets.top,32)+2;
+    CGFloat gap=4,cardW=floor((width-2*gap-16)/3),cardH=MIN(cardW*16/9,CGRectGetMinY(frame)-top-5);
+    if (self.keyboardUp || cardH<65 || width<200 || width>=root.bounds.size.height) { self.nfbDeck.hidden=YES; if (swap) { self.nfbSlots=order.array;[self.nfbDeck removeFromSuperview];self.nfbDeck=nil; } return; }
+    if (!self.nfbDeck) {
+        self.nfbDeck=[UIScrollView new];self.nfbDeck.showsHorizontalScrollIndicator=NO;
+        self.nfbDeck.contentInsetAdjustmentBehavior=UIScrollViewContentInsetAdjustmentNever;
+        self.nfbDeck.directionalLockEnabled=YES;self.nfbDeck.clipsToBounds=YES;
+        [root addSubview:self.nfbDeck];
+    }
+    UIScrollView *deck=self.nfbDeck;deck.hidden=NO;
+    CGRect rect=CGRectMake(8,CGRectGetMinY(frame)-5-cardH,width-16,cardH);
+    BOOL redraw=swap || ![self.nfbSlots isEqualToArray:order.array] || !CGSizeEqualToSize(deck.bounds.size,rect.size) || !deck.subviews.count;
+    if (!CGRectEqualToRect(deck.frame,rect)) deck.frame=rect;
+    if (!redraw) return;
+    CGFloat x=deck.contentOffset.x;
+    for (UIView *old in deck.subviews) if (old.tag==9801) [old removeFromSuperview];
+    self.nfbSlots=order.array;
+    deck.contentSize=CGSizeMake(MAX(rect.size.width,(cardW+gap)*order.count-gap),cardH);
+    deck.contentOffset=CGPointMake(MAX(0,MIN(x,deck.contentSize.width-rect.size.width)),0);
+    if (!order.count) {
+        UILabel *empty=[[UILabel alloc] initWithFrame:deck.bounds];empty.text=@"暂无其他后台应用";empty.textAlignment=NSTextAlignmentCenter;
+        empty.backgroundColor=[UIColor.blackColor colorWithAlphaComponent:.72];empty.textColor=UIColor.whiteColor;empty.tag=9801;[deck addSubview:empty];return;
+    }
+    NSDictionary *previews=NFBDeckPreviews(self.window.windowScene,order.array);
+    NSUInteger slot=0;
+    for (NSString *app in order) {
+        UIButton *tile=[UIButton buttonWithType:UIButtonTypeCustom];tile.tag=9801;
+        tile.frame=CGRectMake(slot++*(cardW+gap),0,cardW,cardH);
+        tile.layer.cornerRadius=10;tile.clipsToBounds=YES;tile.backgroundColor=[UIColor colorWithWhite:.13 alpha:.96];
+        NSString *name=NFBString(NFBGet([self iconForApp:app],@"displayName")) ?: app;
+        tile.accessibilityIdentifier=app;tile.accessibilityLabel=name;tile.accessibilityHint=@"与下方应用交换";
+        UIView *preview=previews[app];
+        if (preview) { preview.frame=tile.bounds;preview.userInteractionEnabled=NO;[tile addSubview:preview]; }
+        CGFloat iconSize=preview?16:MIN(48,cardH-30);
+        UIImageView *icon=[[UIImageView alloc] initWithImage:NFBApplicationImage(app,2,UIScreen.mainScreen.scale) ?: [UIImage systemImageNamed:@"app.fill"]];
+        icon.frame=CGRectMake(preview?4:(cardW-iconSize)/2,preview?cardH-20:(cardH-24-iconSize)/2,iconSize,iconSize);
+        icon.layer.cornerRadius=iconSize*.22;icon.clipsToBounds=YES;
+        UIView *strip=[[UIView alloc] initWithFrame:CGRectMake(0,cardH-24,cardW,24)];strip.userInteractionEnabled=NO;
+        strip.backgroundColor=[UIColor.blackColor colorWithAlphaComponent:.72];[tile addSubview:strip];[tile addSubview:icon];
+        UILabel *title=[[UILabel alloc] initWithFrame:CGRectMake(preview?23:3,cardH-24,cardW-(preview?26:6),24)];
+        title.font=[UIFont systemFontOfSize:11 weight:UIFontWeightMedium];title.text=name;title.textColor=UIColor.whiteColor;title.textAlignment=NSTextAlignmentCenter;
+        [tile addSubview:title];[tile addTarget:self action:@selector(nfbDeckTap:) forControlEvents:UIControlEventTouchUpInside];[deck addSubview:tile];
+    }
+    NFBDebugLog(@"deck98: cards=%lu previews=%lu main=%@",(unsigned long)order.count,(unsigned long)previews.count,current);
+}
 - (NFBActionMode)desktopActionMode {
     return NFBActionModeFor(self.splitLayout && self.desktopActionTarget != nil, self.edgeExpanded);
 }
@@ -1034,6 +1155,14 @@ static NSString *NFBFrontmostAppID(void) {
             self.desktopActionTouchTarget = nil;
             if (!target || target != self.desktopActionTarget || target != NFBDesktopActionWindow()) { [self refresh]; return; }
             if (![self acceptGestureForKey:@"desktopAction"]) return;
+            if (!NFBSplitCoordinator.shared.movieActive && !NFBDesktopSplitActive()) {
+                if (self.nfbDeckOn) [self nfbStopDeck];
+                else if (NFBKeyboardVisible()) [self showOpenNotice:@"请先收起键盘再开启卡片"];
+                else if (NFBCaptureOpenWindows().landscapeWindows.count) [self showOpenNotice:@"请先退出横屏窗口"];
+                else if (CGRectGetMinY(NFBWindowFrameInView(target,self.window.rootViewController.view)) < MAX(self.window.safeAreaInsets.top,32)+72) [self showOpenNotice:@"请先将下方窗口缩小或下移"];
+                else { self.nfbDeckOn=YES;NFBDebugLog(@"deck98: enabled"); }
+                [self refresh];return;
+            }
             if (![NFBSplitCoordinator.shared replaceWindowWithDesktop:target]) [self showOpenNotice:NFBDesktopSplitError()];
             [self refresh];
             return;
@@ -1247,8 +1376,15 @@ static NSString *NFBFrontmostAppID(void) {
         button.accessibilityHint = self.edgeExpanded ? @"单击收起图标列；上滑完全收纳，长按清后台"
                                                      : @"单击或左滑展开；上滑完全收纳，长按清后台";
     } else {
+        if (!NFBSplitCoordinator.shared.movieActive && !NFBDesktopSplitActive()) {
+            glyph=[UIImage systemImageNamed:self.nfbDeckOn ? @"rectangle.stack.fill" : @"rectangle.stack"] ?: houseIcon;
+            tint=self.nfbDeckOn ? UIColor.systemBlueColor : UIColor.systemGreenColor;
+            button.accessibilityLabel=self.nfbDeckOn ? @"关闭预览卡片" : @"开启预览卡片";
+            button.accessibilityHint=@"单击切换预览，上划旋转，长按控制台";
+        } else {
         button.accessibilityLabel = @"显示桌面 / Open 控制台";
         button.accessibilityHint = @"单击显示桌面，上划旋转 App，长按打开 Open 控制台";
+    }
     }
     if (button.imageView.image != glyph) button.imageView.image = glyph;
     if (!CGColorEqualToColor(button.imageView.tintColor.CGColor, tint.CGColor)) button.imageView.tintColor = tint;
@@ -1483,6 +1619,8 @@ static NSString *NFBFrontmostAppID(void) {
     // comparison can see (this tick's own edgeExpanded is already folded).
     BOOL dirty = collapseDue;
     BOOL locked = [self isLocked];
+    if (locked && self.nfbDeckOn) [self nfbStopDeck];
+    if (self.nfbDeckOn && (self.nfbDeckMiss || self.nfbWanted)) dirty=YES;
     if (locked && !self.lastLocked) [self cancelLockedCleanup];
     self.tickActiveFloating = NFBTrollVisibleApp();
     // Resolve the window state once per tick: the frontmost app, the home screen
@@ -1978,6 +2116,7 @@ static NSString *NFBFrontmostAppID(void) {
     }
     [splitCore reconcile];
     BOOL movieActive=splitCore.movieActive;
+    if (self.nfbDeckOn && (movieActive || !self.enabled || [self isLocked])) [self nfbStopDeck];
     // A dismissed app (long-press exit or one-click clear) is only marked
     // "dismissed" so its bubble doesn't instantly reappear while the process is
     // still being torn down — iOS keeps a stale switcher card for a killed app,
@@ -2010,7 +2149,7 @@ static NSString *NFBFrontmostAppID(void) {
     }
     NSString *floatingApp = NFBTrollVisibleApp();
     if ([self.retracting containsObject:floatingApp ?: @""]) floatingApp = nil;
-    NFBObserveSplitSwitch(floatingApp, self.closePreviousSplit);
+    NFBObserveSplitSwitch(floatingApp, self.closePreviousSplit || self.nfbDeckOn);
     NFBObserveSplitPlacement(floatingApp);
     // An attachment fallback is layout-only: do not treat it as an app switch.
     NFBSplitSnapshot *layoutSnapshot=[splitCore captureLayoutInView:self.window.rootViewController.view];
@@ -2037,6 +2176,7 @@ static NSString *NFBFrontmostAppID(void) {
     BOOL previousKeyboardUp = self.keyboardUp;
     BOOL keyboardUp = NFBKeyboardVisible();
     self.keyboardUp=keyboardUp;
+    if (self.nfbDeckOn) [self nfbUpdateDeck:layoutSnapshot];
     BOOL home = NFBCurrentWindowState().home;
     // Outside a split the column has two states: collapsed (only apps with unread
     // notifications) and expanded (everything, auto-collapses after 5s).

@@ -191,6 +191,31 @@ static NSString *NFBCardApp(id layout) {
     }
     return apps.count==1 ? apps.anyObject : nil;
 }
+// Reuse already rendered switcher pages only. Never present the switcher,
+// reparent native views, read snapshot files or retain images across sessions.
+NSDictionary *NFBDeckPreviews(UIWindowScene *scene,NSArray<NSString *> *apps) {
+    NSMutableDictionary *result=[NSMutableDictionary dictionary];
+    if (!NSThread.isMainThread || !scene || NFBDesktopLocked()) return result;
+    @try {
+        NSMutableArray<UIView *> *queue=[NSMutableArray array];
+        for (UIWindow *window in scene.windows)
+            if ([NSStringFromClass(window.class) isEqual:@"SBMainSwitcherWindow"]) [queue addObject:window];
+        for (NSUInteger i=0;i<queue.count && i<450 && result.count<9;i++) {
+            UIView *view=queue[i];
+            if ([NSStringFromClass(view.class) isEqual:@"SBFluidSwitcherItemContainer"]) {
+                NSString *app=NFBCardApp(NFBCheckedObject(view,@"appLayout"));
+                if (!app.length || ![apps containsObject:app] || result[app]) continue;
+                UIView *page=NFBCheckedObject(view,@"_pageView");
+                if (![page isKindOfClass:UIView.class] || ![page isDescendantOfView:view] || page.hidden || page.alpha<.01 || CGRectIsEmpty(page.bounds)) continue;
+                UIView *copy=[page snapshotViewAfterScreenUpdates:NO];
+                if (copy && copy!=page && !copy.superview && [app isEqual:NFBCardApp(NFBCheckedObject(view,@"appLayout"))]) result[app]=copy;
+                continue;
+            }
+            for (UIView *child in view.subviews) { if (queue.count>=450) break;[queue addObject:child]; }
+        }
+    } @catch (NSException *exception) { NFBDebugLog(@"deck98: preview unavailable %@",exception.name); }
+    return result;
+}
 #ifndef NFB_DESKTOP_SIM_TEST
 static void (*NFBOriginalCardTap)(id,SEL,id);
 static BOOL NFBDismissNativeCards(void) {

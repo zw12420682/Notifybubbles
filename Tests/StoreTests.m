@@ -1,3 +1,4 @@
+#import "NFBDeckOrder.h"
 #import "NFBBackgroundCleanup.h"
 #import "NFBWindowKind.h"
 #import "NFBRightEdgeAction.h"
@@ -237,6 +238,12 @@ int main(void) {
                isEqual:@[@"b", @"d", @"a"]], @"Split/expanded background group still excludes favorites");
         Check([NFBRecentBackgroundThree(edgeOrder, @[@"c", @"b", @"d", @"a"], @[@"c"]) isEqual:@[@"b", @"d", @"a"]],
               @"The original helper keeps its existing behaviour");
+        NSArray *slots98=@[@"wechat",@"settings",@"shop",@"music"];
+        NSArray *after98=NFBDeckExchange(slots98,@"news",@"settings");
+        Check([after98 isEqual:@[@"wechat",@"news",@"shop",@"music"]],@"swap into exact tapped slot");
+        Check([NFBDeckExchange(after98,@"settings",@"news") isEqual:slots98],@"round trip keeps neighbours");
+        Check([NFBDeckExchange(slots98,@"news",@"news") isEqual:slots98],@"unconfirmed unchanged app keeps all cards");
+        Check([NFBDeckExchange(slots98,@"news",@"external").lastObject isEqual:@"news"],@"external switches preserve previous pane");
         NSArray *sixApps = @[@"a", @"b", @"c", @"d", @"e", @"f"];
         NSArray *visible96=@[@"c",@"d",@"e",@"f"];
         for (NSString *item in visible96) {

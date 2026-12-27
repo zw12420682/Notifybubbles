@@ -39,3 +39,5 @@ void NFBPublishMovieTouchWindows(NSArray<UIView *> *windows, NSUInteger desktopS
 // Visual-only auto-movie exit. Real desktop is restored synchronously.
 void NFBCloseMovieDesktopWithTransition(NSUInteger identifier);
 void NFBUpdateDesktopReturnTransition(BOOL allowed);
+
+NSDictionary *NFBDeckPreviews(UIWindowScene *scene,NSArray<NSString *> *apps);
