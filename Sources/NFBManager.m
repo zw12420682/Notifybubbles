@@ -214,6 +214,11 @@ static double NFBNumber(NSString *key, double fallback) {
 @property(nonatomic,weak) UIPanGestureRecognizer *nfbPan106;
 @property(nonatomic) CFTimeInterval nfbRelease106;
 @property(nonatomic,strong) UIView *nfbMotion105;
+@property(nonatomic,weak) UIView *nfbUp108,*nfbDown108;
+@property(nonatomic) BOOL nfbEnded108,nfbFading108;
+@property(nonatomic) CFTimeInterval nfbStart108;
+@property(nonatomic) NSUInteger nfbStable108;
+@property(nonatomic) CGRect nfbA108,nfbB108;
 @property(nonatomic) NSUInteger nfbMotionToken105;
 @property(nonatomic) CFTimeInterval nfbMotionStart105;
 @property(nonatomic,strong) UIView *nfbDeck;
@@ -1164,15 +1169,42 @@ static BOOL NFBMiniChange99(UIView *v,BOOL mini) {
 }
 - (void)nfbEndMotion105 {
     self.nfbMotionToken105++;
+    self.nfbUp108=nil;self.nfbDown108=nil;self.nfbEnded108=NO;self.nfbFading108=NO;self.nfbStable108=0;
     [self.nfbMotion105 removeFromSuperview];self.nfbMotion105=nil;
     self.nfbMotionStart105=0;
 }
-- (void)nfbFadeMotion105:(NSUInteger)token {
-    if (token!=self.nfbMotionToken105 || !self.nfbMotion105) return;
+- (void)nfbCheck108:(NSUInteger)token {
     UIView *cover=self.nfbMotion105;
-    [UIView animateWithDuration:.065 delay:0 options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionCurveEaseOut animations:^{
-        cover.alpha=0;
-    } completion:^(__unused BOOL done){ if (token==self.nfbMotionToken105 && self.nfbMotion105==cover) [self nfbEndMotion105]; }];
+    if (!cover || token!=self.nfbMotionToken105 || self.nfbFading108) return;
+    if (!self.nfbDeckOn || !self.enabled || self.window.hidden || [self isLocked] || NFBKeyboardVisible() || NFBSplitCoordinator.shared.movieActive) { [self nfbEndMotion105];return; }
+    UIView *up=self.nfbUp108,*down=self.nfbDown108;
+    BOOL committed=!self.nfbWanted && up.window && down.window && [NFBMiniID99(down) isEqual:self.nfbMain] &&
+        [self.nfbSlots containsObject:NFBMiniID99(up) ?: @""];
+    BOOL valid=committed && !up.hidden && !down.hidden && up.alpha>.98 && down.alpha>.98 &&
+        NFBCheckedBool(up,@"miniWindowModeEnabled",NO) && !NFBCheckedBool(down,@"miniWindowModeEnabled",YES) &&
+        !NFBCheckedBool(up,@"isTransitioningFromMiniMode",YES) && !NFBCheckedBool(down,@"isTransitioningFromMiniMode",YES);
+    if (valid) {
+        CGRect a=[down convertRect:down.bounds toView:cover], b=[up convertRect:up.bounds toView:cover];
+        valid=!CGRectIsEmpty(a) && !CGRectIsEmpty(b) && a.size.width>b.size.width && CGRectGetMidY(a)>CGRectGetMidY(b) &&
+            CGRectIntersectsRect(a,cover.bounds) && CGRectIntersectsRect(b,cover.bounds);
+        if (valid) {
+            BOOL same=CGRectEqualToRect(CGRectIntegral(a),CGRectIntegral(self.nfbA108)) && CGRectEqualToRect(CGRectIntegral(b),CGRectIntegral(self.nfbB108));
+            self.nfbStable108=same?self.nfbStable108+1:1;self.nfbA108=a;self.nfbB108=b;
+        }
+    }
+    if (!valid) self.nfbStable108=0;
+    double age=CACurrentMediaTime()-self.nfbStart108;
+    int state=NFBHandoff108(self.nfbEnded108,committed,(int)self.nfbStable108,self.nfbFading108,age);
+    if (state==2) { [self nfbEndMotion105];return; }
+    if (!state) return;
+    self.nfbFading108=YES;
+    NFBDebugLog(@"mini108: handoff %.0fms stable=%lu",age*1000,(unsigned long)self.nfbStable108);
+    // Drop only the two temporary mattes while both snapshots remain opaque.
+    [UIView performWithoutAnimation:^{
+        for (UIView *v in cover.subviews) if (v.tag==10801) [v removeFromSuperview];
+    }];
+    [UIView animateWithDuration:.055 delay:0 options:UIViewAnimationOptionCurveEaseOut animations:^{cover.alpha=0;}
+        completion:^(__unused BOOL done){ if (token==self.nfbMotionToken105 && self.nfbMotion105==cover) [self nfbEndMotion105]; }];
 }
 - (void)nfbPrepare105:(UIView *)large mini:(UIView *)small {
     if (!large.window || !small.window || UIAccessibilityIsReduceMotionEnabled() || NFBKeyboardVisible() || self.window.hidden) return;
@@ -1186,19 +1218,28 @@ static BOOL NFBMiniChange99(UIView *v,BOOL mini) {
         UIView *cover=[[UIView alloc] initWithFrame:root.bounds];
         cover.accessibilityElementsHidden=YES;cover.userInteractionEnabled=NO;
         for (NSValue *box in @[[NSValue valueWithCGRect:a],[NSValue valueWithCGRect:b]]) {
-            UIView *back=[[UIView alloc] initWithFrame:box.CGRectValue];back.backgroundColor=UIColor.blackColor;[cover addSubview:back];
+            UIView *back=[[UIView alloc] initWithFrame:box.CGRectValue];back.tag=10801;back.backgroundColor=UIColor.blackColor;[cover addSubview:back];
         }
         up.frame=a;down.frame=b;up.clipsToBounds=YES;down.clipsToBounds=YES;
         [cover addSubview:up];[cover addSubview:down];[root addSubview:cover];
-        self.nfbMotion105=cover;
+        self.nfbMotion105=cover;self.nfbStart108=CACurrentMediaTime();self.nfbA108=a;self.nfbB108=b;
         NSUInteger token=self.nfbMotionToken105;
         [UIView animateWithDuration:.22 delay:0 options:UIViewAnimationOptionCurveEaseInOut | UIViewAnimationOptionBeginFromCurrentState animations:^{
             up.frame=b;down.frame=a;
         } completion:^(__unused BOOL done){
-            if (self.nfbMotionToken105==token && !self.nfbWanted) [self nfbFadeMotion105:token];
+            if (self.nfbMotionToken105==token && self.nfbMotion105==cover) self.nfbEnded108=YES;
         }];
+        for (int ms=224;ms<435;ms+=17) {
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)ms*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
+                @try { [self nfbCheck108:token]; }
+                @catch (__unused NSException *error) { if (token==self.nfbMotionToken105) [self nfbEndMotion105]; }
+            });
+        }
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW,450*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
-            if (token==self.nfbMotionToken105 && self.nfbMotion105==cover) [self nfbEndMotion105];
+            if (token==self.nfbMotionToken105 && self.nfbMotion105==cover) {
+                NFBDebugLog(@"mini108: deadline stable=%lu fading=%d",(unsigned long)self.nfbStable108,self.nfbFading108);
+                [self nfbEndMotion105];
+            }
         });
     } @catch (__unused NSException *ex) { [self nfbEndMotion105]; }
 }
@@ -1434,10 +1475,7 @@ static BOOL NFBMiniChange99(UIView *v,BOOL mini) {
         NFBInvalidateWindowState();NFBRearmMiniPlacement100(actual,focus);[self setNeedsRefresh];
         CFTimeInterval elapsed=self.nfbMotionStart105>0?now-self.nfbMotionStart105:0;
         NFBDebugLog(@"mini105: commit %@ count=%lu pair=%d motion=%d ms=%.0f",focus,(unsigned long)self.nfbSlots.count,pair,self.nfbMotion105!=nil,elapsed*1000);
-        if (self.nfbMotion105 && elapsed>=.22) {
-            NSUInteger token=self.nfbMotionToken105;
-            dispatch_after(dispatch_time(DISPATCH_TIME_NOW,25*NSEC_PER_MSEC),dispatch_get_main_queue(),^{ [self nfbFadeMotion105:token]; });
-        }
+        if (self.nfbMotion105) { self.nfbUp108=oldMini;self.nfbDown108=actual; }
         self.nfbMotionStart105=0;
     } else self.nfbCandidate100=nil;
     if (self.nfbWanted) {

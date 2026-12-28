@@ -8,6 +8,14 @@
 #include "NFBDesktopPullPolicy.h"
 #include "NFBMovieHandoff.h"
 int main(void) {
+    assert(!NFBHandoff108(0,1,3,0,.26));
+    assert(!NFBHandoff108(1,0,3,0,.26));
+    assert(!NFBHandoff108(1,1,2,0,.26));
+    assert(!NFBHandoff108(1,1,3,0,.22));
+    assert(NFBHandoff108(1,1,3,0,.26)==1);
+    assert(!NFBHandoff108(1,1,3,1,.28));
+    assert(NFBHandoff108(1,0,0,0,.45)==2);
+    assert(NFBHandoff108(1,1,3,1,NAN)==2);
     assert(!NFBMiniReady105(.18,1,.17));
     assert(!NFBMiniReady105(.04,1,.3));
     assert(NFBMiniReady105(.1,1,.19));
