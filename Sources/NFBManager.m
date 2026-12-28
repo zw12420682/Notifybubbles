@@ -1,3 +1,4 @@
+#import "NFBMiniAnchor.h"
 #import "NFBDeckOrder.h"
 #import "NFBLayoutLogGate.h"
 #import "NFBRailScrolling.h"
@@ -98,6 +99,12 @@ static double NFBNumber(NSString *key, double fallback) {
 }
 @end
 
+@interface NFBMiniHit102 : UIView @end
+@implementation NFBMiniHit102
+- (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
+    UIView *hit=[super hitTest:point withEvent:event];return hit==self?nil:hit;
+}
+@end
 @interface NFBWindow : UIWindow
 @end
 @implementation NFBWindow
@@ -1069,8 +1076,8 @@ static BOOL NFBMiniChange99(UIView *v,BOOL mini) {
     NSArray *record=[self.nfbMiniGeometry objectForKey:v];if (!record) return;
     [self.nfbMiniGeometry removeObjectForKey:v];
     if (!v.window || !NFBCheckedBool(v,@"miniWindowModeEnabled",NO)) return;
-    if (CGAffineTransformEqualToTransform(v.transform,[record[2] CGAffineTransformValue])) v.transform=[record[0] CGAffineTransformValue];
-    if (CGPointEqualToPoint(v.center,[record[3] CGPointValue])) v.center=[record[1] CGPointValue];
+    if (CGPointEqualToPoint(v.center,[record[1] CGPointValue]) && [record[2] pointerValue]==(__bridge const void *)v.superview)
+        v.center=[record[0] CGPointValue];
 }
 - (void)nfbStopDeck {
     [self.nfbBlack101 removeFromSuperview];self.nfbBlack101=nil;
@@ -1173,7 +1180,7 @@ BOOL NFBHandleMiniSwipe101(UIView *target) {
     self.nfbBottom100=CGRectGetMinY(NFBWindowFrameInView(target,self.window.rootViewController.view))-5;
     self.nfbMain=main;self.nfbSlots=slots;self.nfbDeckOn=YES;
     self.nfbCreated99=[NSHashTable weakObjectsHashTable];self.nfbMiniGeometry=[NSMapTable weakToStrongObjectsMapTable];
-    self.nfbDeck=[UIView new];self.nfbDeck.backgroundColor=UIColor.clearColor;
+    self.nfbDeck=[NFBMiniHit102 new];self.nfbDeck.backgroundColor=UIColor.clearColor;
     [self.window.rootViewController.view addSubview:self.nfbDeck];
     __weak typeof(self) weakSelf=self;
     self.nfbMiniTimer=[NSTimer scheduledTimerWithTimeInterval:.2 repeats:YES block:^(NSTimer *timer){
@@ -1238,13 +1245,12 @@ BOOL NFBHandleMiniSwipe101(UIView *target) {
     self.nfbExit101.frame=CGRectMake(self.window.bounds.size.width/2-22,self.nfbBottom100+18,44,44);
     if (NFBKeyboardVisible() || !self.nfbSlots.count) { self.nfbDeck.hidden=YES;return; }
     UIView *root=self.window.rootViewController.view;
-    CGFloat top=MAX(32,root.safeAreaInsets.top)+2;
-    CGFloat bottom=main ? CGRectGetMinY([main convertRect:main.bounds toView:root])-5 : self.nfbBottom100;
-    if (main && bottom>top+60) self.nfbBottom100=bottom;
-    CGFloat width=floor((root.bounds.size.width-24)/3),height=MIN(width*16/9,bottom-top);
-    if (height<60 || width<50 || root.bounds.size.width>=root.bounds.size.height) { self.nfbDeck.hidden=YES;return; }
-    CGRect area=CGRectMake(8,bottom-height,(width+4)*self.nfbSlots.count-4,height);
-    self.nfbDeck.frame=area;self.nfbDeck.hidden=NO;
+    CGFloat top=MAX(root.safeAreaInsets.top,self.window.safeAreaInsets.top);
+    CGFloat screen=CGRectGetWidth(root.bounds);
+    if (screen<150 || screen>=CGRectGetHeight(root.bounds) || top<=0) { self.nfbDeck.hidden=YES;return; }
+    if (main) self.nfbBottom100=CGRectGetMinY([main convertRect:main.bounds toView:root])-5;
+    if (!CGRectEqualToRect(self.nfbDeck.frame,root.bounds)) self.nfbDeck.frame=root.bounds;
+    self.nfbDeck.hidden=NO;
     for (UIView *tile in self.nfbDeck.subviews) if (tile.tag>=9901+(NSInteger)self.nfbSlots.count) [tile removeFromSuperview];
     for (NSUInteger i=0;i<self.nfbSlots.count;i++) {
         NSString *app=self.nfbSlots[i];UIView *v=NFBMiniFind99(obs.miniWindows,app,scene);
@@ -1255,19 +1261,29 @@ BOOL NFBHandleMiniSwipe101(UIView *target) {
             [button addTarget:self action:@selector(nfbMiniTap99:) forControlEvents:UIControlEventTouchUpInside];[self.nfbDeck addSubview:button];
         }
         button.hidden=NO;button.accessibilityIdentifier=app;button.accessibilityLabel=app;
-        button.frame=CGRectMake(i*(width+4),0,width,height);
-        CGPoint center=[self.nfbDeck convertPoint:button.center toView:v.superview];
-        NSArray *record=[self.nfbMiniGeometry objectForKey:v];
-        if (record && CGPointEqualToPoint([record[3] CGPointValue],center) && CGSizeEqualToSize([record[4] CGSizeValue],button.bounds.size)) continue;
-        if (record) [self nfbRestoreMini99:v];
+        // Work in screen coordinates even if Open's view has a transformed parent.
         CGRect actual=[v convertRect:v.bounds toView:root];
-        if (actual.size.width<10 || actual.size.height<10) continue;
-        CGFloat factor=MIN(width/actual.size.width,height/actual.size.height);
-        if (!isfinite(factor) || factor<=0 || factor>4) continue;
-        CGAffineTransform before=v.transform,after=CGAffineTransformScale(before,factor,factor);CGPoint start=v.center;
-        [UIView performWithoutAnimation:^{ v.transform=after;v.center=center; }];
-        [self.nfbMiniGeometry setObject:@[[NSValue valueWithCGAffineTransform:before],[NSValue valueWithCGPoint:start],[NSValue valueWithCGAffineTransform:after],[NSValue valueWithCGPoint:center],[NSValue valueWithCGSize:button.bounds.size]] forKey:v];
-        NFBDebugLog(@"mini101: slot=%lu app=%@ frame=%@",(unsigned long)i,app,NSStringFromCGRect([v convertRect:v.bounds toView:root]));
+        if (!v.superview || CGRectIsEmpty(actual) || !isfinite(actual.size.width) || !isfinite(actual.size.height) ||
+            !isfinite(actual.origin.x) || !isfinite(actual.origin.y) || actual.size.width<10 || actual.size.height<10) { button.hidden=YES;continue; }
+        CGFloat dx=NFBMiniLeft102(screen,actual.size.width,(unsigned)i)-CGRectGetMinX(actual);
+        CGFloat dy=NFBMiniTopDelta102(top,CGRectGetMinY(actual));
+        NSArray *record=[self.nfbMiniGeometry objectForKey:v];
+        if (fabs(dx)>.01 || fabs(dy)>.01) {
+            CGPoint origin=[root convertPoint:CGPointZero toView:v.superview];
+            CGPoint shift=[root convertPoint:CGPointMake(dx,dy) toView:v.superview];
+            CGPoint center=CGPointMake(v.center.x+shift.x-origin.x,v.center.y+shift.y-origin.y);
+            if (!isfinite(center.x) || !isfinite(center.y)) { button.hidden=YES;continue; }
+            NSValue *start=(record && [record[2] pointerValue]==(__bridge const void *)v.superview)?record[0]:[NSValue valueWithCGPoint:v.center];
+            [UIView performWithoutAnimation:^{ v.center=center; }];
+            [self.nfbMiniGeometry setObject:@[start,[NSValue valueWithCGPoint:center],[NSValue valueWithPointer:(__bridge const void *)v.superview]] forKey:v];
+            actual=[v convertRect:v.bounds toView:root];
+        }
+        CGRect hit=CGRectIntersection(actual,CGRectMake(i*screen/3,top,screen/3,MAX(0,MIN(CGRectGetHeight(root.bounds),self.nfbBottom100+5)-top)));
+        if (CGRectIsEmpty(hit) || CGRectIsNull(hit)) { button.hidden=YES;continue; }
+        if (!CGRectEqualToRect(button.frame,hit)) {
+            button.frame=hit;
+            NFBDebugLog(@"mini102: slot=%lu app=%@ safe=%.2f native=%@",(unsigned long)i,app,top,NSStringFromCGRect(actual));
+        }
     }
 }
 - (NFBActionMode)desktopActionMode {

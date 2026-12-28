@@ -1,3 +1,4 @@
+#include "NFBMiniAnchor.h"
 #include "NFBDesktopGeometry.h"
 #include "NFBHotspotPolicy.h"
 #include "NFBOpenConsolePolicy.h"
@@ -7,6 +8,14 @@
 #include "NFBDesktopPullPolicy.h"
 #include "NFBMovieHandoff.h"
 int main(void) {
+    assert(NFBMiniTopDelta102(47,49)==-2);
+    assert(NFBMiniTopDelta102(47,47)==0);
+    assert(NFBMiniTopDelta102(59,47)==12);
+    for (int width=60;width<=130;width+=5) {
+        assert(NFBMiniLeft102(390,width,0)>=0);
+        assert(NFBMiniLeft102(390,width,1)+width/2.0==195);
+        assert(NFBMiniLeft102(390,width,2)+width<=390);
+    }
     assert(!NFBMovieHandoffReady(true,true,.107));
     assert(!NFBMovieHandoffReady(false,true,.2));
     assert(!NFBMovieHandoffReady(true,false,.2));
