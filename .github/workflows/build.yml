@@ -284,3 +284,5 @@ jobs:
 # Retry after hosted Intel runner allocation failed.
 
 # Retry 109 after hosted Intel runner allocation failure.
+
+# Retry hosted build 20:28; application sources unchanged.
