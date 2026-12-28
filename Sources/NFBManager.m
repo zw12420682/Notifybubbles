@@ -1,3 +1,5 @@
+#import <substrate.h>
+#import <objc/runtime.h>
 #import "NFBMiniAnchor.h"
 #import "NFBDeckOrder.h"
 #import "NFBLayoutLogGate.h"
@@ -203,6 +205,10 @@ static double NFBNumber(NSString *key, double fallback) {
 @property(nonatomic, strong) NFBStore *store;
 @property(nonatomic, strong) NFBWindow *window;
 @property(nonatomic) BOOL nfbDeckOn;
+@property(nonatomic,strong) NSMutableDictionary<NSString *,NSNumber *> *nfbPositions106;
+@property(nonatomic,copy) NSString *nfbDragging106;
+@property(nonatomic,weak) UIPanGestureRecognizer *nfbPan106;
+@property(nonatomic) CFTimeInterval nfbRelease106;
 @property(nonatomic,strong) UIView *nfbMotion105;
 @property(nonatomic) NSUInteger nfbMotionToken105;
 @property(nonatomic) CFTimeInterval nfbMotionStart105;
@@ -1064,6 +1070,76 @@ static UIView *NFBMiniFind99(NSArray *list,NSString *app,UIWindowScene *scene) {
     for (UIView *v in list) if (v.window.windowScene==scene && [NFBMiniID99(v) isEqual:app]) return v;
     return nil;
 }
+static void (*NFBTapOriginal106)(id,SEL,id);
+static void (*NFBPanOriginal106)(id,SEL,id);
+static BOOL NFBHooks106;
+static BOOL NFBManaged106(NFBManager *m,UIView *v) {
+    return m.nfbDeckOn && [v isKindOfClass:UIView.class] && v.window && v.window.windowScene==m.window.windowScene &&
+        [m.nfbSlots containsObject:NFBMiniID99(v)] && NFBCheckedBool(v,@"miniWindowModeEnabled",NO);
+}
+static void NFBTap106(id object,SEL cmd,id gesture) {
+    if (!NSThread.isMainThread) { NFBTapOriginal106(object,cmd,gesture);return; }
+    NFBManager *m=NFBManager.shared;
+    if (!NFBManaged106(m,object) || ![gesture isKindOfClass:UITapGestureRecognizer.class]) {
+        NFBTapOriginal106(object,cmd,gesture);return;
+    }
+    if ([(UITapGestureRecognizer *)gesture state]==UIGestureRecognizerStateEnded && !m.nfbWanted &&
+        !m.nfbDragging106 && CACurrentMediaTime()>=m.nfbRelease106 && !NFBKeyboardVisible())
+        [m nfbRoute100:NFBMiniID99(object)];
+}
+static void NFBPan106(id object,SEL cmd,id gesture) {
+    if (!NSThread.isMainThread || ![gesture isKindOfClass:UIPanGestureRecognizer.class]) { NFBPanOriginal106(object,cmd,gesture);return; }
+    NFBManager *m=NFBManager.shared;UIPanGestureRecognizer *pan=gesture;
+    BOOL owned=m.nfbPan106==pan || NFBManaged106(m,object);
+    if (owned && pan.state==UIGestureRecognizerStateBegan && !m.nfbDragging106) {
+        m.nfbDragging106=NFBMiniID99(object);m.nfbPan106=pan;
+        NFBDebugLog(@"mini106: begin %@",m.nfbDragging106);
+    }
+    BOOL end=m.nfbPan106==pan && (pan.state==UIGestureRecognizerStateEnded || pan.state==UIGestureRecognizerStateCancelled || pan.state==UIGestureRecognizerStateFailed);
+    NFBPanOriginal106(object,cmd,gesture);
+    if (end && m.nfbDeckOn) {
+        m.nfbPan106=nil;m.nfbRelease106=CACurrentMediaTime()+.32;
+        NFBDebugLog(@"mini106: end %@ closing=%d",m.nfbDragging106,NFBCheckedBool(object,@"isClosingWithKeepAliveAnimation",NO));
+    }
+}
+static BOOL NFBInstall106(UIView *v) {
+    if (NFBHooks106) return YES;
+    Class cls=NFBTrollFloatingWindowClass();
+    if (!cls || ![v isKindOfClass:cls]) return NO;
+    SEL tap=NSSelectorFromString(@"handleMiniModeOverlayTap:"),pan=NSSelectorFromString(@"handleMiniModeOverlayPan:");
+    for (NSString *name in @[NSStringFromSelector(tap),NSStringFromSelector(pan)]) {
+        SEL sel=NSSelectorFromString(name);Method method=class_getInstanceMethod(cls,sel);
+        NSMethodSignature *sig=NFBSignature(v,sel);
+        if (!method || sig.numberOfArguments!=3 || strcmp(sig.methodReturnType,"v") || [sig getArgumentTypeAtIndex:2][0]!='@') return NO;
+    }
+    MSHookMessageEx(cls,pan,(IMP)NFBPan106,(IMP *)&NFBPanOriginal106);
+    MSHookMessageEx(cls,tap,(IMP)NFBTap106,(IMP *)&NFBTapOriginal106);
+    NFBHooks106=NFBPanOriginal106 && NFBTapOriginal106;
+    NFBDebugLog(@"mini106: native gestures=%d",NFBHooks106);return NFBHooks106;
+}
+- (void)nfbSyncSlots106:(NSString *)selected {
+    NSNumber *prior=selected?self.nfbPositions106[selected]:nil;
+    for (NSString *app in self.nfbPositions106.allKeys) if (![self.nfbSlots containsObject:app]) [self.nfbPositions106 removeObjectForKey:app];
+    for (NSString *app in self.nfbSlots) if (!self.nfbPositions106[app]) {
+        self.nfbPositions106[app]=NFBFreeSlot106(self.nfbPositions106.allValues,prior);prior=nil;
+    }
+}
+- (BOOL)nfbDragBusy106:(NFBOpenWindowObservation *)obs scene:(UIWindowScene *)scene now:(CFTimeInterval)now {
+    NSString *app=self.nfbDragging106;if (!app) return NO;
+    UIPanGestureRecognizer *pan=self.nfbPan106;
+    if (pan && (pan.state==UIGestureRecognizerStateBegan || pan.state==UIGestureRecognizerStateChanged)) return YES;
+    if (!self.nfbRelease106) self.nfbRelease106=now+.32;
+    if (now<self.nfbRelease106 || !obs.sceneAvailable || !obs.classAvailable) return YES;
+    UIView *mini=NFBMiniFind99(obs.miniWindows,app,scene);
+    UIView *expanded=NFBMiniFind99(obs.windows,app,scene);
+    if (!mini && !expanded) {
+        if (now<self.nfbRelease106+.36) return YES;
+        NFBDebugLog(@"mini106: closed %@ slot=%@",app,self.nfbPositions106[app]);
+        self.nfbSlots=NFBSlots100(self.nfbSlots,app,nil);[self.nfbAge101 removeObject:app];[self nfbSyncSlots106:nil];
+        [self setNeedsRefresh];
+    } else NFBDebugLog(@"mini106: return %@ slot=%@",app,self.nfbPositions106[app]);
+    self.nfbDragging106=nil;self.nfbPan106=nil;self.nfbRelease106=0;return NO;
+}
 static BOOL NFBMiniChange99(UIView *v,BOOL mini) {
     if (!v.window || NFBCheckedBool(v,@"isClosingWithKeepAliveAnimation",YES) || NFBCheckedBool(v,@"isTransitioningFromMiniMode",YES)) return NO;
     @try {
@@ -1140,6 +1216,7 @@ static BOOL NFBMiniChange99(UIView *v,BOOL mini) {
     [self.nfbExit101 removeFromSuperview];self.nfbExit101=nil;
     NFBMiniBlockSwipe104(NO);
     [self.nfbStatus104 removeFromSuperview];self.nfbStatus104=nil;
+    self.nfbPositions106=nil;self.nfbPan106=nil;self.nfbDragging106=nil;self.nfbRelease106=0;
     self.nfbDeckOn=NO;[self.nfbMiniTimer invalidate];self.nfbMiniTimer=nil;
     [self.nfbDeck removeFromSuperview];self.nfbDeck=nil;
     for (UIView *v in self.nfbMiniGeometry.keyEnumerator.allObjects) [self nfbRestoreMini99:v];
@@ -1199,7 +1276,7 @@ static BOOL NFBMiniChange99(UIView *v,BOOL mini) {
     @try {
         [self nfbRestoreMini99:v];((void(*)(id,SEL))objc_msgSend)(v,sel);
         [self.nfbCreated99 removeObject:v];[self.nfbAge101 removeObject:app];
-        self.nfbSlots=NFBSlots100(self.nfbSlots,app,nil);
+        self.nfbSlots=NFBSlots100(self.nfbSlots,app,nil);[self nfbSyncSlots106:nil];
         NFBDebugLog(@"mini101: evict %@",app);return YES;
     } @catch (__unused NSException *ex) { return NO; }
 }
@@ -1207,7 +1284,7 @@ static BOOL NFBMiniChange99(UIView *v,BOOL mini) {
     if (sender.superview==self.nfbDeck) [self nfbRoute100:sender.accessibilityIdentifier];
 }
 - (BOOL)nfbBegin101:(NSString *)app {
-    if (!self.nfbDeckOn || !self.enabled || [self isLocked] || self.nfbWanted ||
+    if (self.nfbDragging106 || !self.nfbDeckOn || !self.enabled || [self isLocked] || self.nfbWanted ||
         NFBSplitCoordinator.shared.movieActive || NFBDesktopSplitActive()) return NO;
     if ((!app.length || NFBIsSystemDesktop(app) || [self.closingApps containsObject:app] || [self.nfbMain isEqual:app])) return NO;
     NFBInvalidateWindowState();NFBOpenWindowObservation *obs=NFBCaptureOpenWindows();UIWindowScene *scene=self.window.windowScene;
@@ -1256,6 +1333,7 @@ static BOOL NFBMiniChange99(UIView *v,BOOL mini) {
     self.nfbExisting100=[NSHashTable weakObjectsHashTable];
     for (UIView *existing in NFBCaptureOpenWindows().miniWindows) [self.nfbExisting100 addObject:existing];
     self.nfbBottom100=CGRectGetMinY(NFBWindowFrameInView(target,self.window.rootViewController.view))-5;
+    self.nfbPositions106=[NSMutableDictionary dictionary];NFBInstall106(target);
     self.nfbMain=main;self.nfbSlots=slots;self.nfbDeckOn=YES;NFBMiniBlockSwipe104(YES);
     self.nfbCreated99=[NSHashTable weakObjectsHashTable];self.nfbMiniGeometry=[NSMapTable weakToStrongObjectsMapTable];
     self.nfbDeck=[NFBMiniHit102 new];self.nfbDeck.backgroundColor=UIColor.clearColor;
@@ -1275,6 +1353,7 @@ static BOOL NFBMiniChange99(UIView *v,BOOL mini) {
     UIView *main=NFBMiniFind99(obs.windows,self.nfbMain,scene);
     if (!scene || obs.landscapeWindows.count) { [self nfbStopDeck];return; }
     if (!obs.classAvailable || !obs.sceneAvailable) return;
+    if ([self nfbDragBusy106:obs scene:scene now:now]) return;
     UIView *actual=obs.portrait;
     NSString *focus=NFBMiniID99(actual);
     if (actual.window.windowScene!=scene || NFBCheckedBool(actual,@"isTransitioningFromMiniMode",YES) || NFBCheckedBool(actual,@"miniWindowModeEnabled",YES)) focus=nil;
@@ -1294,6 +1373,7 @@ static BOOL NFBMiniChange99(UIView *v,BOOL mini) {
         [self.nfbAge101 removeObject:focus];
         if (oldMini) { [self.nfbCreated99 addObject:oldMini];[self.nfbAge101 addObject:self.nfbMain]; }
         self.nfbSlots=NFBPlace101(self.nfbSlots,focus,oldMini?self.nfbMain:nil);
+        [self nfbSyncSlots106:focus];
         [self.nfbMiniGeometry removeObjectForKey:actual];self.nfbMain=focus;main=actual;
         self.nfbWanted=nil;self.nfbDeckDeadline=0;self.nfbShrunk100=NO;self.nfbCandidate100=nil;
         NFBInvalidateWindowState();NFBRearmMiniPlacement100(actual,focus);[self setNeedsRefresh];
@@ -1333,15 +1413,17 @@ static BOOL NFBMiniChange99(UIView *v,BOOL mini) {
     if (!CGRectEqualToRect(self.nfbDeck.frame,root.bounds)) self.nfbDeck.frame=root.bounds;
     self.nfbDeck.hidden=NO;
     for (UIView *tile in self.nfbDeck.subviews) if (tile.tag>=9901+(NSInteger)self.nfbSlots.count) [tile removeFromSuperview];
-    for (NSUInteger i=0;i<self.nfbSlots.count;i++) {
-        NSString *app=self.nfbSlots[i];UIView *v=NFBMiniFind99(obs.miniWindows,app,scene);
-        UIButton *button=(UIButton *)[self.nfbDeck viewWithTag:9901+i];
+    for (NSUInteger index106=0;index106<self.nfbSlots.count;index106++) {
+        NSString *app=self.nfbSlots[index106];NSUInteger i=self.nfbPositions106[app].unsignedIntegerValue;UIView *v=NFBMiniFind99(obs.miniWindows,app,scene);
+        UIButton *button=(UIButton *)[self.nfbDeck viewWithTag:9901+index106];
         if (!v) { button.hidden=YES;continue; }
         if (!button) {
-            button=[UIButton buttonWithType:UIButtonTypeCustom];button.tag=9901+i;
+            button=[UIButton buttonWithType:UIButtonTypeCustom];button.tag=9901+index106;
             [button addTarget:self action:@selector(nfbMiniTap99:) forControlEvents:UIControlEventTouchUpInside];[self.nfbDeck addSubview:button];
         }
-        button.hidden=NO;button.accessibilityIdentifier=app;button.accessibilityLabel=app;
+        UIView *overlay=NFBCheckedObject(v,@"miniModeOverlayView");
+        BOOL native106=NFBHooks106 && [overlay isKindOfClass:UIView.class] && overlay.window==v.window && !overlay.hidden && overlay.userInteractionEnabled && overlay.alpha>.01;
+        button.hidden=native106;button.accessibilityIdentifier=app;button.accessibilityLabel=app;
         // Work in screen coordinates even if Open's view has a transformed parent.
         CGRect actual=[v convertRect:v.bounds toView:root];
         if (!v.superview || CGRectIsEmpty(actual) || !isfinite(actual.size.width) || !isfinite(actual.size.height) ||
@@ -1368,7 +1450,7 @@ static BOOL NFBMiniChange99(UIView *v,BOOL mini) {
         if (fabs(prior105.origin.x-hit.origin.x)>.25 || fabs(prior105.origin.y-hit.origin.y)>.25 ||
             fabs(prior105.size.width-hit.size.width)>.25 || fabs(prior105.size.height-hit.size.height)>.25) {
             button.frame=hit;
-            NFBDebugLog(@"mini104: slot=%lu app=%@ safe=%.2f top=%.2f native=%@",(unsigned long)i,app,safe,top,NSStringFromCGRect(actual));
+            NFBDebugLog(@"mini106: slot=%lu app=%@ drag=%d safe=%.2f top=%.2f native=%@",(unsigned long)i,app,native106,safe,top,NSStringFromCGRect(actual));
         }
     }
 }

@@ -29,3 +29,9 @@ static inline NSArray<NSString *> *NFBPlace101(NSArray<NSString *> *slots, NSStr
     if (old.length && ![old isEqual:next] && ![slots containsObject:old] && slots.count<3) return [slots arrayByAddingObject:old];
     return slots;
 }
+
+static inline NSNumber *NFBFreeSlot106(NSArray<NSNumber *> *used, NSNumber *preferred) {
+    if (preferred && preferred.unsignedIntegerValue<3 && ![used containsObject:preferred]) return preferred;
+    for (NSUInteger i=0;i<3;i++) if (![used containsObject:@(i)]) return @(i);
+    return nil;
+}

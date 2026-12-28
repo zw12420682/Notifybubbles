@@ -252,6 +252,10 @@ int main(void) {
         Check([NFBPlace101(@[@"A",@"B",@"C"],@"B",@"D") isEqual:@[@"A",@"D",@"C"]],@"exchange middle");
         Check([NFBPlace101(@[@"A",@"B"],@"A",nil) isEqual:@[@"B"]],@"vacant lower");
         Check([NFBPlace101(@[@"A",@"B",@"C"],nil,@"D") count]==3,@"never exceed capacity");
+        Check([NFBFreeSlot106(@[@0,@2],nil) isEqual:@1],@"fill middle without moving right");
+        Check([NFBFreeSlot106(@[@1],@2) isEqual:@2],@"exchange preserves tapped slot even with a gap");
+        Check([NFBFreeSlot106(@[@1,@2],nil) isEqual:@0],@"fill left vacancy");
+        Check(!NFBFreeSlot106(@[@0,@1,@2],nil),@"never overwrite a full slot");
         NSArray *slots98=@[@"wechat",@"settings",@"shop",@"music"];
         NSArray *after98=NFBDeckExchange(slots98,@"news",@"settings");
         Check([after98 isEqual:@[@"wechat",@"news",@"shop",@"music"]],@"swap into exact tapped slot");
