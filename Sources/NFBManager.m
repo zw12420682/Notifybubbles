@@ -1103,7 +1103,10 @@ static BOOL NFBMiniChange99(UIView *v,BOOL mini) {
     if (!host || !parent || host.windowScene!=self.window.windowScene) return;
     UIView *black=self.nfbBlack101;
     if (!black) { black=[UIView new];black.backgroundColor=UIColor.blackColor;black.userInteractionEnabled=NO;black.accessibilityElementsHidden=YES;self.nfbBlack101=black; }
-    CGRect rect=host.bounds;CGFloat top=MAX(self.window.safeAreaInsets.top,host.safeAreaInsets.top);
+    UIView *root=self.window.rootViewController.view;
+    CGFloat safe=MAX(root.safeAreaInsets.top,self.window.safeAreaInsets.top);
+    CGFloat anchor=NFBMovieTop103(safe,root.bounds.size.width,root.bounds.size.height,self.window.screen.scale);
+    CGRect rect=host.bounds;CGFloat top=safe>0 ? MAX(0,[root convertPoint:CGPointMake(0,anchor) toView:host].y-CGRectGetMinY(rect)) : host.safeAreaInsets.top;
     rect.origin.y+=top;rect.size.height=MAX(0,rect.size.height-top);
     black.frame=[parent convertRect:rect fromView:host];
     for (UIView *child in parent.subviews) {
@@ -1245,7 +1248,8 @@ BOOL NFBHandleMiniSwipe101(UIView *target) {
     self.nfbExit101.frame=CGRectMake(self.window.bounds.size.width/2-22,self.nfbBottom100+18,44,44);
     if (NFBKeyboardVisible() || !self.nfbSlots.count) { self.nfbDeck.hidden=YES;return; }
     UIView *root=self.window.rootViewController.view;
-    CGFloat top=MAX(root.safeAreaInsets.top,self.window.safeAreaInsets.top);
+    CGFloat safe=MAX(root.safeAreaInsets.top,self.window.safeAreaInsets.top);
+    CGFloat top=NFBMovieTop103(safe,root.bounds.size.width,root.bounds.size.height,self.window.screen.scale);
     CGFloat screen=CGRectGetWidth(root.bounds);
     if (screen<150 || screen>=CGRectGetHeight(root.bounds) || top<=0) { self.nfbDeck.hidden=YES;return; }
     if (main) self.nfbBottom100=CGRectGetMinY([main convertRect:main.bounds toView:root])-5;
@@ -1280,9 +1284,12 @@ BOOL NFBHandleMiniSwipe101(UIView *target) {
         }
         CGRect hit=CGRectIntersection(actual,CGRectMake(i*screen/3,top,screen/3,MAX(0,MIN(CGRectGetHeight(root.bounds),self.nfbBottom100+5)-top)));
         if (CGRectIsEmpty(hit) || CGRectIsNull(hit)) { button.hidden=YES;continue; }
+        CGFloat pixel=self.window.screen.scale;
+        hit=CGRectMake(round(hit.origin.x*pixel)/pixel,round(hit.origin.y*pixel)/pixel,
+                       round(hit.size.width*pixel)/pixel,round(hit.size.height*pixel)/pixel);
         if (!CGRectEqualToRect(button.frame,hit)) {
             button.frame=hit;
-            NFBDebugLog(@"mini102: slot=%lu app=%@ safe=%.2f native=%@",(unsigned long)i,app,top,NSStringFromCGRect(actual));
+            NFBDebugLog(@"mini103: slot=%lu app=%@ safe=%.2f top=%.2f native=%@",(unsigned long)i,app,safe,top,NSStringFromCGRect(actual));
         }
     }
 }
