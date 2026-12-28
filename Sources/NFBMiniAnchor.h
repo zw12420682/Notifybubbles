@@ -17,3 +17,7 @@ static inline double NFBMovieTop103(double safe,double width,double height,doubl
 static inline double NFBMiniTop104(double safe,double width,double height,double scale) {
     return fmax(0,NFBMovieTop103(safe,width,height,scale)-2.0);
 }
+
+static inline int NFBMiniReady105(double stable, int pair, double elapsed) {
+    return isfinite(stable) && (pair ? (stable>=.09 && elapsed>=.18) : stable>=.16);
+}
