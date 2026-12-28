@@ -1198,6 +1198,10 @@ static BOOL NFBMiniChange99(UIView *v,BOOL mini) {
     if (state==2) { [self nfbEndMotion105];return; }
     if (!state) return;
     self.nfbFading108=YES;
+    UIView *railUp=[cover viewWithTag:10901],*railPlate=[cover viewWithTag:10902];
+    if (railUp && railPlate) {
+        [UIView animateWithDuration:.055 animations:^{railUp.frame=self.nfbB108;railPlate.frame=self.nfbA108;}];
+    }
     NFBDebugLog(@"mini108: handoff %.0fms stable=%lu",age*1000,(unsigned long)self.nfbStable108);
     // Drop only the two temporary mattes while both snapshots remain opaque.
     [UIView performWithoutAnimation:^{
@@ -1205,6 +1209,59 @@ static BOOL NFBMiniChange99(UIView *v,BOOL mini) {
     }];
     [UIView animateWithDuration:.055 delay:0 options:UIViewAnimationOptionCurveEaseOut animations:^{cover.alpha=0;}
         completion:^(__unused BOOL done){ if (token==self.nfbMotionToken105 && self.nfbMotion105==cover) [self nfbEndMotion105]; }];
+}
+- (void)nfbSchedule109:(UIView *)cover token:(NSUInteger)token {
+        for (int ms=224;ms<435;ms+=17) {
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)ms*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
+                @try { [self nfbCheck108:token]; }
+                @catch (__unused NSException *error) { if (token==self.nfbMotionToken105) [self nfbEndMotion105]; }
+            });
+        }
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,450*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
+            if (token==self.nfbMotionToken105 && self.nfbMotion105==cover) {
+                NFBDebugLog(@"mini108: deadline stable=%lu fading=%d",(unsigned long)self.nfbStable108,self.nfbFading108);
+                [self nfbEndMotion105];
+            }
+        });
+}
+- (void)nfbRail109:(NFBBubble *)source large:(UIView *)large observation:(NFBOpenWindowObservation *)obs {
+    if (!large.window || !source.window || !source.imageView.image || self.window.hidden || NFBKeyboardVisible() || UIAccessibilityIsReduceMotionEnabled()) return;
+    NSNumber *slot=NFBFreeSlot106(self.nfbPositions106.allValues,nil);
+    if (!slot) return;
+    UIView *root=self.window.rootViewController.view;
+    CGRect a=[large convertRect:large.bounds toView:root];
+    CGRect icon=[source.imageView convertRect:source.imageView.bounds toView:root];
+    if (CGRectIsEmpty(a) || CGRectIsEmpty(icon) || !CGRectIntersectsRect(root.bounds,icon) || !CGRectContainsRect(CGRectInset(root.bounds,-2,-2),a)) return;
+    CGFloat width=root.bounds.size.width;
+    CGFloat y=NFBMiniTop104(MAX(root.safeAreaInsets.top,self.window.safeAreaInsets.top),width,root.bounds.size.height,self.window.screen.scale);
+    CGSize size=CGSizeMake(width*.305,width*.305*16/9);
+    for (UIView *sample in obs.miniWindows) {
+        if (![self.nfbSlots containsObject:NFBMiniID99(sample) ?: @""]) continue;
+        CGRect prior=[sample convertRect:sample.bounds toView:root];
+        if (prior.size.width>20 && prior.size.width<a.size.width && prior.size.height>30) {size=prior.size;break;}
+    }
+    CGRect b=CGRectMake(NFBMiniLeft102(width,size.width,slot.unsignedIntValue),y,size.width,size.height);
+    @try {
+        UIView *up=[large snapshotViewAfterScreenUpdates:NO];
+        if (!up || up==large || up.superview) return;
+        UIView *cover=[[UIView alloc] initWithFrame:root.bounds];cover.userInteractionEnabled=NO;cover.accessibilityElementsHidden=YES;
+        UIView *back=[[UIView alloc] initWithFrame:a];back.tag=10801;back.backgroundColor=UIColor.blackColor;[cover addSubview:back];
+        up.frame=a;up.clipsToBounds=YES;up.tag=10901;[cover addSubview:up];
+        UIView *plate=[[UIView alloc] initWithFrame:icon];plate.tag=10902;plate.clipsToBounds=YES;
+        plate.backgroundColor=[UIColor colorWithWhite:.105 alpha:1];plate.layer.cornerRadius=icon.size.width*.23;
+        UIImageView *mark=[[UIImageView alloc] initWithImage:source.imageView.image];mark.frame=plate.bounds;
+        mark.layer.cornerRadius=icon.size.width*.23;mark.clipsToBounds=YES;[plate addSubview:mark];[cover addSubview:plate];[root addSubview:cover];
+        self.nfbMotion105=cover;self.nfbStart108=CACurrentMediaTime();self.nfbA108=a;self.nfbB108=b;
+        NSUInteger token=self.nfbMotionToken105;
+        [UIView animateWithDuration:.22 delay:0 options:UIViewAnimationOptionCurveEaseInOut|UIViewAnimationOptionBeginFromCurrentState animations:^{
+            up.frame=b;plate.frame=a;plate.layer.cornerRadius=24;
+            mark.frame=CGRectMake((a.size.width-56)/2,(a.size.height-56)/2,56,56);mark.layer.cornerRadius=13;
+        } completion:^(__unused BOOL done){
+            if (token==self.nfbMotionToken105 && self.nfbMotion105==cover) self.nfbEnded108=YES;
+        }];
+        [self nfbSchedule109:cover token:token];
+        NFBDebugLog(@"mini109: rail app=%@ slot=%@",source.appID,slot);
+    } @catch (__unused NSException *error) { [self nfbEndMotion105]; }
 }
 - (void)nfbPrepare105:(UIView *)large mini:(UIView *)small {
     if (!large.window || !small.window || UIAccessibilityIsReduceMotionEnabled() || NFBKeyboardVisible() || self.window.hidden) return;
@@ -1229,18 +1286,7 @@ static BOOL NFBMiniChange99(UIView *v,BOOL mini) {
         } completion:^(__unused BOOL done){
             if (self.nfbMotionToken105==token && self.nfbMotion105==cover) self.nfbEnded108=YES;
         }];
-        for (int ms=224;ms<435;ms+=17) {
-            dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)ms*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
-                @try { [self nfbCheck108:token]; }
-                @catch (__unused NSException *error) { if (token==self.nfbMotionToken105) [self nfbEndMotion105]; }
-            });
-        }
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,450*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
-            if (token==self.nfbMotionToken105 && self.nfbMotion105==cover) {
-                NFBDebugLog(@"mini108: deadline stable=%lu fading=%d",(unsigned long)self.nfbStable108,self.nfbFading108);
-                [self nfbEndMotion105];
-            }
-        });
+        [self nfbSchedule109:cover token:token];
     } @catch (__unused NSException *ex) { [self nfbEndMotion105]; }
 }
 - (void)nfbProbe105:(NSString *)app {
@@ -1328,7 +1374,7 @@ static BOOL NFBMiniChange99(UIView *v,BOOL mini) {
 - (void)nfbMiniTap99:(UIButton *)sender {
     if (sender.superview==self.nfbDeck) [self nfbRoute100:sender.accessibilityIdentifier];
 }
-- (BOOL)nfbBegin101:(NSString *)app {
+- (BOOL)nfbBegin101:(NSString *)app source109:(NFBBubble *)source {
     if (self.nfbFront107 || self.nfbDragging106 || !self.nfbDeckOn || !self.enabled || [self isLocked] || self.nfbWanted ||
         NFBSplitCoordinator.shared.movieActive || NFBDesktopSplitActive()) return NO;
     if ((!app.length || NFBIsSystemDesktop(app) || [self.closingApps containsObject:app] || [self.nfbMain isEqual:app])) return NO;
@@ -1346,6 +1392,7 @@ static BOOL NFBMiniChange99(UIView *v,BOOL mini) {
     self.nfbMotionStart105=CACurrentMediaTime();
     self.nfbWanted=app;self.nfbDeckDeadline=self.nfbMotionStart105+3.5;
     if (slot && large && small) [self nfbPrepare105:large mini:small];
+    else if (!slot && source) [self nfbRail109:source large:large observation:obs];
     self.nfbCandidate100=nil;self.nfbDeck.hidden=YES;self.nfbMiniNext=CACurrentMediaTime()+.035;
     BOOL ok=!large || NFBMiniChange99(large,YES);
     if (ok && small) {
@@ -1363,7 +1410,7 @@ static BOOL NFBMiniChange99(UIView *v,BOOL mini) {
         self.nfbWanted=nil;self.nfbDeckDeadline=0;[self showOpenNotice:@"Open 未接受切换"]; }
     return ok;
 }
-- (void)nfbRoute100:(NSString *)app { [self nfbBegin101:app]; }
+- (void)nfbRoute100:(NSString *)app { [self nfbBegin101:app source109:nil]; }
 - (void)nfbCloseVacant101 { [self nfbStopDeck]; }
 - (void)nfbStartMini99:(UIView *)target {
     NSString *main=NFBMiniID99(target);
@@ -3752,7 +3799,7 @@ static BOOL NFBMiniChange99(UIView *v,BOOL mini) {
     if (![self acceptGestureForKey:button.appID ?: @"tap"]) return;
     if (self.nfbDeckOn && ![self isLocked] && !NFBSplitCoordinator.shared.movieActive) {
         // Route by app, never consume a message merely because its window opened.
-        [self nfbRoute100:button.appID];return;
+        [self nfbBegin101:button.appID source109:button];return;
     }
     if (NFBMovieOwnsDesktopSession()) {
         // A submitted launch is not yet a visible lower pane. Reconcile parks
