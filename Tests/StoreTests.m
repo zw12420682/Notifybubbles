@@ -252,6 +252,9 @@ int main(void) {
         Check([NFBPlace101(@[@"A",@"B",@"C"],@"B",@"D") isEqual:@[@"A",@"D",@"C"]],@"exchange middle");
         Check([NFBPlace101(@[@"A",@"B"],@"A",nil) isEqual:@[@"B"]],@"vacant lower");
         Check([NFBPlace101(@[@"A",@"B",@"C"],nil,@"D") count]==3,@"never exceed capacity");
+        Check(NFBFrontEligible107(NO,@"wechat",@"qq"),@"front above unchanged lower");
+        Check(!NFBFrontEligible107(YES,@"stale",@"qq") && !NFBFrontEligible107(NO,@"qq",@"qq"),@"home or same app never opens");
+        Check(!NFBFrontEligible107(NO,@"com.apple.springboard",@"qq") && !NFBFrontEligible107(NO,nil,@"qq"),@"unknown and desktop excluded");
         Check([NFBFreeSlot106(@[@0,@2],nil) isEqual:@1],@"fill middle without moving right");
         Check([NFBFreeSlot106(@[@1],@2) isEqual:@2],@"exchange preserves tapped slot even with a gap");
         Check([NFBFreeSlot106(@[@1,@2],nil) isEqual:@0],@"fill left vacancy");

@@ -205,6 +205,10 @@ static double NFBNumber(NSString *key, double fallback) {
 @property(nonatomic, strong) NFBStore *store;
 @property(nonatomic, strong) NFBWindow *window;
 @property(nonatomic) BOOL nfbDeckOn;
+@property(nonatomic,copy) NSString *nfbFront107;
+@property(nonatomic) CFTimeInterval nfbUntil107;
+@property(nonatomic) NSUInteger nfbEpoch107;
+@property(nonatomic) BOOL nfbSent107,nfbShrink107,nfbRecover107;
 @property(nonatomic,strong) NSMutableDictionary<NSString *,NSNumber *> *nfbPositions106;
 @property(nonatomic,copy) NSString *nfbDragging106;
 @property(nonatomic,weak) UIPanGestureRecognizer *nfbPan106;
@@ -1217,7 +1221,7 @@ static BOOL NFBMiniChange99(UIView *v,BOOL mini) {
     NFBMiniBlockSwipe104(NO);
     [self.nfbStatus104 removeFromSuperview];self.nfbStatus104=nil;
     self.nfbPositions106=nil;self.nfbPan106=nil;self.nfbDragging106=nil;self.nfbRelease106=0;
-    self.nfbDeckOn=NO;[self.nfbMiniTimer invalidate];self.nfbMiniTimer=nil;
+    self.nfbFront107=nil;self.nfbDeckOn=NO;[self.nfbMiniTimer invalidate];self.nfbMiniTimer=nil;
     [self.nfbDeck removeFromSuperview];self.nfbDeck=nil;
     for (UIView *v in self.nfbMiniGeometry.keyEnumerator.allObjects) [self nfbRestoreMini99:v];
     for (UIView *v in self.nfbCreated99.allObjects) {
@@ -1284,7 +1288,7 @@ static BOOL NFBMiniChange99(UIView *v,BOOL mini) {
     if (sender.superview==self.nfbDeck) [self nfbRoute100:sender.accessibilityIdentifier];
 }
 - (BOOL)nfbBegin101:(NSString *)app {
-    if (self.nfbDragging106 || !self.nfbDeckOn || !self.enabled || [self isLocked] || self.nfbWanted ||
+    if (self.nfbFront107 || self.nfbDragging106 || !self.nfbDeckOn || !self.enabled || [self isLocked] || self.nfbWanted ||
         NFBSplitCoordinator.shared.movieActive || NFBDesktopSplitActive()) return NO;
     if ((!app.length || NFBIsSystemDesktop(app) || [self.closingApps containsObject:app] || [self.nfbMain isEqual:app])) return NO;
     NFBInvalidateWindowState();NFBOpenWindowObservation *obs=NFBCaptureOpenWindows();UIWindowScene *scene=self.window.windowScene;
@@ -1323,6 +1327,15 @@ static BOOL NFBMiniChange99(UIView *v,BOOL mini) {
 - (void)nfbStartMini99:(UIView *)target {
     NSString *main=NFBMiniID99(target);
     if (!main.length || !target.window) return;
+    NFBInvalidateWindowState();
+    NFBWindowState *entry=NFBCurrentWindowState();
+    NSString *front=entry.frontApp;
+    if (NFBFrontEligible107(entry.home,front,main) && ![self.closingApps containsObject:front]) {
+        self.nfbFront107=front;self.nfbUntil107=CACurrentMediaTime()+3.5;
+        self.nfbSent107=NO;self.nfbShrink107=NO;self.nfbRecover107=NO;
+        self.nfbEpoch107=NFBSplitCoordinator.shared.operationEpoch;
+    }
+    NFBDebugLog(@"mini107: entry home=%d front=%@ lower=%@",entry.home,front,main);
     NSArray *slots=@[];self.nfbAge101=[NSMutableOrderedSet orderedSet];
     self.nfbExit101=[UIButton buttonWithType:UIButtonTypeSystem];self.nfbExit101.hidden=YES;
     [self.nfbExit101 setImage:[UIImage systemImageNamed:@"rectangle.stack.fill"] forState:UIControlStateNormal];
@@ -1345,6 +1358,47 @@ static BOOL NFBMiniChange99(UIView *v,BOOL mini) {
     }];
     NFBDebugLog(@"mini101: start main=%@ slots=%@",main,slots);
 }
+- (BOOL)nfbStage107:(NFBOpenWindowObservation *)obs lower:(UIView *)main now:(CFTimeInterval)now {
+    NSString *app=self.nfbFront107;
+    if (!app) return NO;
+    UIWindowScene *scene=self.window.windowScene;
+    UIView *mini=NFBMiniFind99(obs.miniWindows,app,scene);
+    UIView *open=NFBMiniFind99(obs.windows,app,scene);
+    NSString *other=NFBMiniID99(obs.portrait);
+    if (self.nfbEpoch107!=NFBSplitCoordinator.shared.operationEpoch ||
+        (other.length && ![other isEqual:self.nfbMain] && ![other isEqual:app])) {
+        self.nfbFront107=nil;NFBDebugLog(@"mini107: cancelled focus=%@",other);return NO;
+    }
+    if (mini && main) {
+        if (self.nfbSent107 && ![self.nfbExisting100 containsObject:mini]) [self.nfbCreated99 addObject:mini];
+        self.nfbSlots=NFBPlace101(self.nfbSlots,nil,app);[self.nfbAge101 addObject:app];[self nfbSyncSlots106:nil];
+        self.nfbFront107=nil;NFBInvalidateWindowState();[self setNeedsRefresh];
+        NFBDebugLog(@"mini107: parked %@ slot=%@ lower=%@",app,self.nfbPositions106[app],self.nfbMain);return NO;
+    }
+    if (now>=self.nfbUntil107) {
+        self.nfbFront107=nil;NFBDebugLog(@"mini107: timeout %@ main=%d",app,main!=nil);
+        if (open || !main) [self nfbStopDeck];
+        [self showOpenNotice:@"Open 未确认全屏应用收纳，请检查窗口数量限制"];return YES;
+    }
+    if (!self.nfbSent107) {
+        NFBInvalidateWindowState();NFBWindowState *fresh=NFBCurrentWindowState();
+        if (!main || open || fresh.home || ![fresh.frontApp isEqual:app] || NFBKeyboardVisible()) { self.nfbFront107=nil;return NO; }
+        self.nfbSent107=YES;BOOL ok=NFBSplitTrollFrontmostApp();
+        NFBDebugLog(@"mini107: split %@ accepted=%d",app,ok);
+        if (!ok) { self.nfbFront107=nil;[self showOpenNotice:@"Open 未接受全屏转小窗"]; }
+        self.nfbMiniNext=now+.35;return YES;
+    }
+    if (open && !self.nfbShrink107 && open!=main && open.bounds.size.width>80 && open.bounds.size.height>100) {
+        self.nfbShrink107=NFBMiniChange99(open,YES);
+        NFBDebugLog(@"mini107: shrink %@ submitted=%d",app,self.nfbShrink107);
+        self.nfbMiniNext=now+.25;return YES;
+    }
+    if (mini && !main && !self.nfbRecover107) {
+        UIView *previous=NFBMiniFind99(obs.miniWindows,self.nfbMain,scene);
+        if (previous) { self.nfbRecover107=YES;NFBMiniChange99(previous,NO); }
+    }
+    return YES;
+}
 - (void)nfbMiniTick99 {
     if (!self.nfbDeckOn) return;
     if (!self.enabled || [self isLocked] || NFBSplitCoordinator.shared.movieActive || NFBDesktopSplitActive()) { [self nfbStopDeck];return; }
@@ -1353,6 +1407,7 @@ static BOOL NFBMiniChange99(UIView *v,BOOL mini) {
     UIView *main=NFBMiniFind99(obs.windows,self.nfbMain,scene);
     if (!scene || obs.landscapeWindows.count) { [self nfbStopDeck];return; }
     if (!obs.classAvailable || !obs.sceneAvailable) return;
+    if ([self nfbStage107:obs lower:main now:now]) return;
     if ([self nfbDragBusy106:obs scene:scene now:now]) return;
     UIView *actual=obs.portrait;
     NSString *focus=NFBMiniID99(actual);

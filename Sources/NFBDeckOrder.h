@@ -35,3 +35,7 @@ static inline NSNumber *NFBFreeSlot106(NSArray<NSNumber *> *used, NSNumber *pref
     for (NSUInteger i=0;i<3;i++) if (![used containsObject:@(i)]) return @(i);
     return nil;
 }
+
+static inline BOOL NFBFrontEligible107(BOOL home, NSString *front,NSString *lower) {
+    return !home && lower.length && front.length && ![front isEqual:lower] && ![front isEqual:@"com.apple.springboard"];
+}
