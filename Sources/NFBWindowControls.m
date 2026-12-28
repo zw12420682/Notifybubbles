@@ -489,7 +489,6 @@ BOOL NFBCloseHomeSwipeWindow(UIView *window) {
     @try {
         NFBInvalidateWindowState();
         if (NFBHomeSwipeCloseWindow() != window) return NO;
-        if (NFBHandleMiniSwipe101(window)) return YES;
         UIView *region = NFBCheckedObject(window, @"rightTouchRegion");
         if (![region isKindOfClass:UIView.class] || ![region isDescendantOfView:window]) return NO;
         NFBRightEdgeTap *tap = [NFBRightEdgeTap new]; tap.edgeRegion = region;

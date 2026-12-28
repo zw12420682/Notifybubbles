@@ -13,3 +13,7 @@ static inline double NFBMovieTop103(double safe,double width,double height,doubl
     if (fabs(width-390)>.1 || fabs(height-844)>.1 || fabs(safe-47)>.1 || scale!=3) return safe;
     return round((139.2318758621216-209.00291494242353/2)*scale)/scale;
 }
+
+static inline double NFBMiniTop104(double safe,double width,double height,double scale) {
+    return fmax(0,NFBMovieTop103(safe,width,height,scale)-2.0);
+}

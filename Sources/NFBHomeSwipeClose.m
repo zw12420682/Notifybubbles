@@ -21,6 +21,11 @@ static NFBPullIMP NFBOriginalPull[4];
 static BOOL NFBHomeSwipeEnabled;
 static NSUInteger NFBHomeSwipeConfiguration;
 static char NFBHomeSwipeSessionKey;
+static BOOL NFBMiniBlocking104;
+void NFBMiniBlockSwipe104(BOOL block) {
+    if (block!=NFBMiniBlocking104) ++NFBHomeSwipeConfiguration;
+    NFBMiniBlocking104=block;
+}
 
 @interface NFBHomeSwipeSession : NSObject
 @property(nonatomic,weak) id tongue;
@@ -138,6 +143,10 @@ static void NFBHomeSwipePull(id manager, SEL command, id tongue, double distance
         CGPoint translation = [recognizer translationInView:recognizer.view];
         CGPoint speed = [recognizer velocityInView:recognizer.view];
         if (!NFBHomeSwipeCanFinish(translation.x, translation.y, speed.x, speed.y)) return;
+        if (NFBMiniBlocking104) {
+            NFBDebugLog(@"mini104: blocked bottom swipe app=%@",session.bundle);
+            return;
+        }
         // Native single tap on the saved window ONLY; no global close-current,
         // scene relaunch, home-screen action, process termination or fallback.
         BOOL closed = NFBCloseHomeSwipeWindow(session.target);

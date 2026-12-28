@@ -120,6 +120,11 @@ static void NFBRunHomeSwipeTests(UIWindow *host) {
     NFBHomeSwipeTestPan *pan=[NFBHomeSwipeTestPan new]; [host.rootViewController.view addGestureRecognizer:pan];
     SBGrabberTongue *tongue=[SBGrabberTongue new]; tongue.edgePullGestureRecognizer=pan;
     SBFluidSwitcherGestureManager *manager=[SBFluidSwitcherGestureManager new]; manager.deckGrabberTongue=tongue;
+    NFBMiniBlockSwipe104(YES);
+    NFBTestPhase(manager,pan,0); NFBTestPhase(manager,pan,1); NFBTestPhase(manager,pan,2);
+    NFBCheck(closeCalls==0 && originalCalls==0,@"mini consumes swipe without closing or forwarding");
+    NFBTestPhase(manager,pan,0); NFBMiniBlockSwipe104(NO); NFBTestPhase(manager,pan,2);
+    NFBCheck(closeCalls==0 && originalCalls==0,@"mode exit mid-swipe cannot close or leak tail");
     NFBTestPhase(manager,pan,0); NFBTestPhase(manager,pan,1); NFBTestPhase(manager,pan,2);
     NFBCheck(closeCalls==1 && lastClosed==target && originalCalls==0,@"B closes once; A gets no system callback");
     NFBTestPhase(manager,pan,2); NFBTestPhase(manager,pan,3);

@@ -8,6 +8,8 @@
 #include "NFBDesktopPullPolicy.h"
 #include "NFBMovieHandoff.h"
 int main(void) {
+    assert(fabs(NFBMiniTop104(47,390,844,3)*3-98)<.001);
+    assert(NFBMiniTop104(0,390,844,3)==0);
     double top103=NFBMovieTop103(47,390,844,3);
     assert(fabs(top103*3-104)<.001);
     assert(fabs(47+NFBMiniTopDelta102(top103,47)-top103)<.001);
