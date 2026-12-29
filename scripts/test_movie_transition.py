@@ -1,10 +1,11 @@
 from pathlib import Path
-s=(Path(__file__).resolve().parents[1]/'Sources/NFBWindowControls.m').read_text()
+s=((Path(__file__).resolve().parents[1]/'Sources/NFBMovieLayout.m').read_text() + "\n" + (Path(__file__).resolve().parents[1]/'Sources/NFBMovieBackdrop.m').read_text() + "\n" + (Path(__file__).resolve().parents[1]/'Sources/NFBMovieController.m').read_text())
 assert 'kCAFillRuleEvenOdd' in s
 assert 'desktopCutout.bounds toView:black' in s
 assert '[touchHosts containsObject:parent.window]' in s
 assert 'else black.layer.mask = nil' in s
-assert s.index('black.layer.mask = mask') < s.index('NFBUpdateMovieDesktopTouchHosts(touchHosts)')
+assert 'black.layer.mask = mask' in s
+assert s.index('NFBMovieMaskBlack(touchHosts);') < s.index('NFBUpdateMovieDesktopTouchHosts(touchHosts)')
 assert 'CGRectGetMinY(lower)-CGRectGetMinY(area)-movieGap<=0' in s
 policy=(Path(__file__).resolve().parents[1]/'Sources/NFBMovieGeometryPolicy.h').read_text()
 assert 'if (!NFBMovieValidLower(lower, area))' in s

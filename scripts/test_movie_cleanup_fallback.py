@@ -1,8 +1,8 @@
 from pathlib import Path
 r=Path(__file__).resolve().parents[1]
-m=(r/'Sources/NFBManager.m').read_text();w=(r/'Sources/NFBWindowControls.m').read_text()
+m=(r/'Sources/NFBManager.m').read_text();w=((Path(__file__).resolve().parents[1]/'Sources/NFBMovieController.m').read_text())
 f=w[w.index('BOOL NFBRecheckMovieDesktopAfterCleanup('):]
-assert f.index('if (NFBDesktopSplitActive()) return YES') < f.index('movieDesktopAttempted=NO')
+assert f.index('if (NFBDesktopSplitActive()) return YES') < f.index('NFBMovieState()->attempted=NO')
 assert 'else if ([clearedApps containsObject:appOfWindow(view)])' in f
 assert 'if (!landscape) return YES' in f and 'if (closingPortrait) return NO' in f
 assert 'NFBOpenTrollApp' not in f and 'NFBClose' not in f

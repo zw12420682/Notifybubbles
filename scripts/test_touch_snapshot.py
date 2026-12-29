@@ -1,6 +1,6 @@
 from pathlib import Path
 r=Path(__file__).resolve().parents[1]
-l=(r/'Sources/NFBWindowLease.m').read_text();h=(r/'Sources/NFBDesktopHost.m').read_text();w=(r/'Sources/NFBWindowControls.m').read_text()
+l=(r/'Sources/NFBWindowLease.m').read_text();h=(r/'Sources/NFBDesktopHost.m').read_text();w=((Path(__file__).resolve().parents[1]/'Sources/NFBWindowControls.m').read_text() + "\n" + (Path(__file__).resolve().parents[1]/'Sources/NFBMovieLayout.m').read_text() + "\n" + (Path(__file__).resolve().parents[1]/'Sources/NFBMovieController.m').read_text())
 assert 'identifier!=self.sessionIdentifier' in l
 assert 'NSHashTable weakObjectsHashTable' in l
 assert 'hit.window==host' in l

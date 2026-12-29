@@ -3,7 +3,7 @@ from pathlib import Path
 import shutil,subprocess,tempfile
 root=Path(__file__).resolve().parents[1]
 s=(root/'Sources/NFBHomeSwipeClose.m').read_text()
-w=(root/'Sources/NFBWindowControls.m').read_text()
+w=((Path(__file__).resolve().parents[1]/'Sources/NFBWindowControls.m').read_text() + "\n" + (Path(__file__).resolve().parents[1]/'Sources/NFBMovieController.m').read_text())
 m=(root/'Sources/NFBManager.m').read_text()
 t=(root/'Sources/Tweak.m').read_text()
 assert 'NFBConfigureHomeSwipeClose(self.enabled)' in m

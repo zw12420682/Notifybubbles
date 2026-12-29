@@ -1,6 +1,6 @@
 """Aspect-fit movie bottom must sit 4pt above the unchanged portrait pane."""
 from pathlib import Path
-s=(Path(__file__).resolve().parents[1]/'Sources/NFBWindowControls.m').read_text()
+s=((Path(__file__).resolve().parents[1]/'Sources/NFBMovieLayout.m').read_text())
 assert 'const CGFloat movieGap = 4.0;' in s
 assert 'CGPointMake(layoutTarget.x, layoutTarget.y)' in s
 assert 'NFBSplitPlanMovie(' in s

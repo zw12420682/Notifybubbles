@@ -1,7 +1,7 @@
 from pathlib import Path
 r=Path(__file__).resolve().parents[1]
 m=(r/'Sources/NFBManager.m').read_text()
-w=(r/'Sources/NFBWindowControls.m').read_text()
+w=((Path(__file__).resolve().parents[1]/'Sources/NFBMovieLayout.m').read_text())
 assert 'movieDoubleTap' not in m
 assert 'movieDoubleTapped:' not in m
 assert 'movie:YES' in m and 'CFSTR("MovieMode")' not in m

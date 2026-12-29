@@ -1,6 +1,6 @@
 from pathlib import Path
 r=Path(__file__).resolve().parents[1]
-h=(r/'Sources/NFBDesktopHost.m').read_text();w=(r/'Sources/NFBWindowControls.m').read_text();m=(r/'Sources/NFBManager.m').read_text()
+h=(r/'Sources/NFBDesktopHost.m').read_text();w=(r/'Sources/NFBMovieDesktop.m').read_text();m=(r/'Sources/NFBManager.m').read_text()
 a=h.index('void NFBCloseMovieDesktopWithTransition(');b=h.index('BOOL NFBDesktopSplitActive(',a);f=h[a:b]
 assert 'session.identifier!=identifier' in f
 assert 'NFBCurrentWindowState().home' in f

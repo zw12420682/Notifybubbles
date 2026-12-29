@@ -1,6 +1,6 @@
 from pathlib import Path
 r=Path(__file__).resolve().parents[1]
-m=(r/'Sources/NFBManager.m').read_text();w=(r/'Sources/NFBWindowControls.m').read_text();h=(r/'Sources/NFBDesktopHost.m').read_text()
+m=(r/'Sources/NFBManager.m').read_text();w=((Path(__file__).resolve().parents[1]/'Sources/NFBMovieBackdrop.m').read_text());h=(r/'Sources/NFBDesktopHost.m').read_text()
 assert 'lastClearTapY' not in m
 assert 'holdClearedColumnAndRestartClock' not in m
 assert 'clearUnreadKeepingExpanded' not in m

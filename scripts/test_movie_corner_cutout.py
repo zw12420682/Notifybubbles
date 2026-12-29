@@ -2,7 +2,7 @@
 from pathlib import Path
 import math
 r=Path(__file__).resolve().parents[1]
-w=(r/'Sources/NFBWindowControls.m').read_text()
+w=((Path(__file__).resolve().parents[1]/'Sources/NFBMovieBackdrop.m').read_text())
 h=(r/'Sources/NFBDesktopHost.m').read_text()
 assert 'CGFloat radius = NFBDesktopSplitCornerRadius();' in w
 assert 'session.panel.layer.cornerRadius : NAN' in h

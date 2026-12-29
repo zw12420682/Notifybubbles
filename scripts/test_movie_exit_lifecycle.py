@@ -1,6 +1,6 @@
 from pathlib import Path
 r=Path(__file__).resolve().parents[1]
-w=(r/'Sources/NFBWindowControls.m').read_text();h=(r/'Sources/NFBDesktopHost.m').read_text();c=(r/'Sources/NFBSplitCoordinator.m').read_text();l=(r/'Sources/NFBStateLedger.m').read_text()
+w=((Path(__file__).resolve().parents[1]/'Sources/NFBMovieController.m').read_text());h=(r/'Sources/NFBDesktopHost.m').read_text();c=(r/'Sources/NFBSplitCoordinator.m').read_text();l=(r/'Sources/NFBStateLedger.m').read_text()
 assert 'NFBSplitRetainMovieWithClosure(&movieObservation' in w
 assert 'movieHadLandscape && observation.classAvailable && observation.sceneAvailable' in w
 assert 'old.window && boolStateOf(old,@"isClosingWithKeepAliveAnimation")!=1' in w

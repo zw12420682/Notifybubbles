@@ -1,3 +1,4 @@
+#import "NFBMovieController.h"
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
 CGRect NFBSplitFrameInView(UIView *root);
@@ -25,20 +26,6 @@ CGRect NFBWindowFrameInView(UIView *window, UIView *root);
 
 // placement: immediate apply, bounded retries, recheck on keyboard change
 
-// Opt-in layout only; returns YES while a landscape floating scene is visible.
-BOOL NFBUpdateMovieMode(BOOL enabled);
-BOOL NFBMovieOwnsDesktopSession(void);
-BOOL NFBCloseMovieUpperWindow(UIView *target);
-BOOL NFBReplaceObservedSplitWithDesktop(UIView *window);
-
-CGRect NFBMovieLowerFrameInView(UIView *root);
-
-// Movie-only keyboard settling check, bypassing the 0.2s layout throttle.
-void NFBRecheckMovieLayout(void);
-
-// YES stops the bounded post-cleanup checks; NO means old pane is closing or retry is needed.
-BOOL NFBRecheckMovieDesktopAfterCleanup(NSArray<NSString *> *clearedApps);
-
 // One main-queue observation used synchronously by Open layout and snapshots.
 @interface NFBOpenWindowObservation : NSObject
 @property(nonatomic,copy) NSArray<UIView *> *windows, *landscapeWindows, *miniWindows;
@@ -46,7 +33,6 @@ BOOL NFBRecheckMovieDesktopAfterCleanup(NSArray<NSString *> *clearedApps);
 @property(nonatomic) BOOL classAvailable, sceneAvailable;
 @end
 NFBOpenWindowObservation *NFBCaptureOpenWindows(void);
-BOOL NFBApplyMovieObservation(BOOL enabled, NFBOpenWindowObservation *observation);
 
 void NFBRearmMiniPlacement(UIView *target,NSString *app);
 

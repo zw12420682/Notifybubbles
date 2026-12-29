@@ -2,7 +2,7 @@
 from pathlib import Path
 import plistlib
 r=Path(__file__).resolve().parents[1]
-s=(r/'Sources/NFBWindowControls.m').read_text()
+s=((Path(__file__).resolve().parents[1]/'Sources/NFBMovieLayout.m').read_text() + "\n" + (Path(__file__).resolve().parents[1]/'Sources/NFBMovieBackdrop.m').read_text() + "\n" + (Path(__file__).resolve().parents[1]/'Sources/NFBMovieDesktop.m').read_text())
 m=(r/'Sources/NFBManager.m').read_text()
 p=plistlib.loads((r/'Preferences/Resources/Root.plist').read_bytes())
 assert not any(x.get('key')=='MovieMode' for x in p['items'])

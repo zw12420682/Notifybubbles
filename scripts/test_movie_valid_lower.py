@@ -1,8 +1,8 @@
 from pathlib import Path
 import tempfile,subprocess,shutil
-r=Path(__file__).resolve().parents[1];s=(r/'Sources/NFBWindowControls.m').read_text()
-f=s.split('BOOL sameLower=record.fitLowerKnown',1)[1].split('movieLowerScreen =',1)[0]
-for token in ('record.fitLowerWindow==moviePortrait','record.fitLowerParent==moviePortrait.superview','record.fitLowerHost==moviePortrait.window','CGRectEqualToRect(record.fitArea,area)','else if (sameLower)','lower=record.fitLowerFrame;','continue;'):
+r=Path(__file__).resolve().parents[1];s=((Path(__file__).resolve().parents[1]/'Sources/NFBMovieLayout.m').read_text())
+f=s.split('BOOL sameLower=record.fitLowerKnown',1)[1].split('NFBMovieState()->lowerScreen =',1)[0]
+for token in ('record.fitLowerWindow==NFBMovieState()->portrait','record.fitLowerParent==NFBMovieState()->portrait.superview','record.fitLowerHost==NFBMovieState()->portrait.window','CGRectEqualToRect(record.fitArea,area)','else if (sameLower)','lower=record.fitLowerFrame;','continue;'):
  assert token in f,token
 assert 'NFBMovieStandardPane' not in f
 assert 'record.fitLowerKnown=NO' in f

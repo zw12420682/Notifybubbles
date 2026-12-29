@@ -1,8 +1,8 @@
 from pathlib import Path
 r=Path(__file__).resolve().parents[1]
-w=(r/'Sources/NFBWindowControls.m').read_text();d=(r/'Sources/NFBDesktopHost.m').read_text()
-b=w.split('moviePortrait=observation.portrait;',1)[1].split('if (!movieIsActive)',1)[0]
-assert 'NFBSetMovieDesktopParked(movieDesktopSession, moviePortrait != nil)' in b
+w=((Path(__file__).resolve().parents[1]/'Sources/NFBMovieDesktop.m').read_text());d=(r/'Sources/NFBDesktopHost.m').read_text()
+b=w.split('NFBMovieState()->portrait=observation.portrait;',1)[1].split('if (!NFBMovieState()->active)',1)[0]
+assert 'NFBSetMovieDesktopParked(NFBMovieState()->desktopSession, NFBMovieState()->portrait != nil)' in b
 assert 'NFBCloseDesktopSplit' not in b and 'removeFromSuperview' not in b
 p=d.split('void NFBSetMovieDesktopParked(',1)[1].split('static UIScrollView *NFBDesktopPager',1)[0]
 for forbidden in ('NFBShowDesktopInSplit','addSubview','refreshWidgetPage','activateDesktop','animateWithDuration'):
