@@ -1,3 +1,4 @@
+#include "NFBMiniPolicy.h"
 #import "NFBStatusBand.h"
 #import "NFBLayoutLogGate.h"
 #import "NFBWindowControls.h"
@@ -275,14 +276,14 @@ static const NSTimeInterval NFBPlacementStep = 0.1;
 void NFBResetSplitPlacement(void) {
     lastApp = nil; lastWindow = nil; placementGeneration++;
 }
-void NFBRearmMiniPlacement100(UIView *target,NSString *app) {
+void NFBRearmMiniPlacement(UIView *target,NSString *app) {
     if (!NSThread.isMainThread || !target.window || !app.length || ![appOfWindow(target) isEqual:app] ||
         boolStateOf(target,@"miniWindowModeEnabled")!=0 || boolStateOf(target,@"isClosingWithKeepAliveAnimation")!=0) return;
     [completedInitialPlacement removeObject:target];NFBResetSplitPlacement();
     if (currentWindow()==target && !NFBKeyboardVisible()) NFBObserveSplitPlacement(app);
 }
 // Debug-only bounded observations; never write geometry or recognizer state.
-static void NFBAuditWindow(UIView *target, NSString *phase) {
+static void NFBAuditWindow(UIView *target, NSString *phase, BOOL detail) {
     if (!NFBDebugLoggingEnabled() || !target.window) return;
     @try {
         UIWindow *host=target.window;
@@ -292,6 +293,7 @@ static void NFBAuditWindow(UIView *target, NSString *phase) {
             phase,appOfWindow(target),target,host,(long)orientationOf(target,@"sceneOrientation"),
             (long)orientationOf(target,@"containerOrientation"),(long)boolStateOf(target,@"miniWindowModeEnabled"),
             (long)boolStateOf(target,@"isTransitioningFromMiniMode"),(long)state,visualScale(target),NFBKeyboardVisible());
+        if (!detail) return;
         NSUInteger depth=0;
         for (UIView *node=target; node && depth<12; node=node.superview,++depth) {
             NFBDebugLog(@"placement-chain: phase=%@ target=%p depth=%lu node=%p class=%@ parent=%p frame=%@ bounds=%@ center=%@ hostRect=%@ transform=%@ layerTransform=%@ hidden=%d alpha=%.2f animations=%@",
@@ -305,14 +307,24 @@ static void NFBAuditWindow(UIView *target, NSString *phase) {
 }
 static void NFBTracePlacementResult(UIView *view, NSString *app, NSUInteger operation) {
     if (!NFBDebugLoggingEnabled()) return;
-    (void)app;
-    NFBAuditWindow(view,@"initial-written");
+    CGRect original=[view convertRect:view.bounds toView:view.window];
+    __weak UIWindow *initialHost=view.window;
+    __weak UIView *initialParent=view.superview;
+    __block BOOL reported=NO;
+    NFBDebugLog(@"placement: baseline %@ frame=%@",app,NSStringFromCGRect(original));
     __weak UIView *weakView=view;
     for (NSNumber *seconds in @[@0.15,@0.4,@0.8,@1.5,@2.0]) {
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(seconds.doubleValue*NSEC_PER_SEC)),dispatch_get_main_queue(),^{
             UIView *target=weakView;
             if (!target || operation!=NFBSplitCoordinator.shared.operationEpoch) return;
-            NFBAuditWindow(target,[NSString stringWithFormat:@"initial+%@",seconds]);
+            if (!NFBDebugLoggingEnabled() || !target.window || ![appOfWindow(target) isEqual:app]) return;
+            CGRect rect=[target convertRect:target.bounds toView:target.window];
+            BOOL abnormal=target.window!=initialHost || target.superview!=initialParent || target.hidden || target.alpha<.01 ||
+                !NFBPlacementNear(original.origin.x,rect.origin.x) || !NFBPlacementNear(original.origin.y,rect.origin.y) ||
+                !NFBPlacementNear(original.size.width,rect.size.width) || !NFBPlacementNear(original.size.height,rect.size.height);
+            if (abnormal && !reported) {
+                reported=YES;NFBAuditWindow(target,[NSString stringWithFormat:@"initial+%@",seconds],YES);
+            } else if (seconds.doubleValue>=2 && reported) NFBAuditWindow(target,@"settled",NO);
         });
     }
 }
@@ -700,8 +712,27 @@ static void movieCollect(UIView *view, Class cls, NSMutableArray<UIView *> *out,
     for (UIView *child in view.subviews) movieCollect(child, cls, out, minis);
 }
 @implementation NFBOpenWindowObservation @end
+// Only the passive mini tick may consume a fresh same-turn observation.
+// Explicit gesture/close paths always capture independently.
+static char NFBObservationKey;
+static __weak NFBWindowState *NFBObservationState;
+static CFTimeInterval NFBScanStamp;
+static NSUInteger NFBScanCount,NFBReuseCount;
+static double NFBScanTotal,NFBScanPeak;
+NFBOpenWindowObservation *NFBPassiveMiniObservation(void) {
+    NFBWindowState *state=NFBObservationState;
+    NFBOpenWindowObservation *last=state ? objc_getAssociatedObject(state,&NFBObservationKey) : nil;
+    if (last && state && state==NFBCurrentWindowState() && last.classAvailable && last.sceneAvailable &&
+        NFBFreshScan(CACurrentMediaTime()-NFBScanStamp)) {
+        if (NFBDebugLoggingEnabled()) ++NFBReuseCount;
+        return last;
+    }
+    return NFBCaptureOpenWindows();
+}
 NFBOpenWindowObservation *NFBCaptureOpenWindows(void) {
     NSCAssert(NSThread.isMainThread,@"Open observations require main queue");
+    BOOL profile=NFBDebugLoggingEnabled();
+    CFTimeInterval began=CACurrentMediaTime();
     NFBOpenWindowObservation *observation=[NFBOpenWindowObservation new];
     NSMutableArray<UIView *> *windows=[NSMutableArray array];
     Class cls=NFBTrollFloatingWindowClass();
@@ -720,6 +751,17 @@ NFBOpenWindowObservation *NFBCaptureOpenWindows(void) {
     observation.landscapeWindows=landscapes;
     UIView *portrait=attachmentWindow();
     if ([windows containsObject:portrait] && !movieLandscape(portrait)) observation.portrait=portrait;
+    NFBWindowState *state=NFBCurrentWindowState();
+    NFBObservationState=state;NFBScanStamp=CACurrentMediaTime();
+    if (state) objc_setAssociatedObject(state,&NFBObservationKey,observation,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    if (profile) {
+        double ms=(NFBScanStamp-began)*1000;
+        NFBScanTotal+=ms;NFBScanPeak=fmax(ms,NFBScanPeak);
+        if (++NFBScanCount>=128) {
+            NFBDebugLog(@"mini-scan: count=%lu reuse=%lu mean=%.3fms peak=%.3fms",(unsigned long)NFBScanCount,(unsigned long)NFBReuseCount,NFBScanTotal/NFBScanCount,NFBScanPeak);
+            NFBScanCount=0;NFBReuseCount=0;NFBScanTotal=0;NFBScanPeak=0;
+        }
+    }
     return observation;
 }
 static void movieRestore(UIView *view) {
@@ -1039,13 +1081,13 @@ BOOL NFBApplyMovieObservation(BOOL enabled, NFBOpenWindowObservation *observatio
                 // Model values become the destination immediately. An identical
                 // settling recheck does not restart the animation; a changed
                 // destination continues from the current presentation state.
-                NFBAuditWindow(view,@"movie-before");
-                if (moviePortrait) NFBAuditWindow(moviePortrait,@"movie-lower");
+                NFBAuditWindow(view,@"movie-before",YES);
+                if (moviePortrait) NFBAuditWindow(moviePortrait,@"movie-lower",YES);
                 if (NFBDebugLoggingEnabled()) {
                     __weak UIView *auditUpper=view;
                     NSUInteger auditOperation=NFBSplitCoordinator.shared.operationEpoch;
                     dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(0.4*NSEC_PER_SEC)),dispatch_get_main_queue(),^{
-                        if (auditOperation==NFBSplitCoordinator.shared.operationEpoch) NFBAuditWindow(auditUpper,@"movie+0.4");
+                        if (auditOperation==NFBSplitCoordinator.shared.operationEpoch) NFBAuditWindow(auditUpper,@"movie+0.4",YES);
                     });
                 }
                 void (^apply)(void) = ^{ view.transform = destination; view.center = target; };

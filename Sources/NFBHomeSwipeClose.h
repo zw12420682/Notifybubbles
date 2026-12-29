@@ -4,4 +4,4 @@
 void NFBConfigureHomeSwipeClose(BOOL enabled);
 void NFBInstallHomeSwipeClose(void);
 
-void NFBMiniBlockSwipe104(BOOL block);
+void NFBSetMiniSwipeBlocked(BOOL block);

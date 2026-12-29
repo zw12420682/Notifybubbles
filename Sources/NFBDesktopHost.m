@@ -1266,7 +1266,7 @@ static void NFBCheckHostedIcons(NFBDesktopSession *a,CFTimeInterval now) {
     NFBDebugLog(@"movie-icons: repair session=%lu mask=%lu remaining=%lu",(unsigned long)a.identifier,(unsigned long)mask,(unsigned long)NFBIconBlock(v));
 }
 #ifdef NFB_DESKTOP_SIM_TEST
-void NFBTestIconSample95(double now) { if (session && !NFBDesktopLocked()) NFBCheckHostedIcons(session,now); }
+void NFBTestIconSample(double now) { if (session && !NFBDesktopLocked()) NFBCheckHostedIcons(session,now); }
 #endif
 @implementation NFBDesktopSession
 - (void)finishWidgetRefresh {

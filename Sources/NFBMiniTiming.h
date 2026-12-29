@@ -15,12 +15,12 @@ static inline int NFBNextWindowProbe(int last,int elapsed) {
         if (steps[i]>last && steps[i]>elapsed) return steps[i];
     return -1;
 }
-static inline int NFBMiniReady105(double stable, int pair, double elapsed) {
+static inline int NFBMiniReady(double stable, int pair, double elapsed) {
     return isfinite(stable) && (pair ? (stable>=.09 && elapsed>=.18) : stable>=.16);
 }
 
 // 0: wait, 1: hand off once, 2: abort on deadline.
-static inline int NFBHandoff108(int ended,int committed,int stable,int fading,double age) {
+static inline int NFBMiniHandoffState(int ended,int committed,int stable,int fading,double age) {
     if (!isfinite(age) || age>=NFBMotionDeadlineMS/1000.0) return 2;
     return ended && committed && stable>=3 && !fading && age>=.25;
 }

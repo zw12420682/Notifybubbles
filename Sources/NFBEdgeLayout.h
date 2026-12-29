@@ -79,7 +79,7 @@ static inline NSArray<NSString *> *NFBVisibleEdgeAppsExcludingFullscreen(NSArray
 
 // Bottom-first storage: the last entry is the top of the visual list.
 // System order determines membership, not the placement of surviving icons.
-static inline NSArray<NSString *> *NFBStableBackground96(NSArray<NSString *> *live,
+static inline NSArray<NSString *> *NFBStableBackground(NSArray<NSString *> *live,
         NSArray<NSString *> *prior, NSString *focus, NSArray<NSString *> *visible) {
     if (!live.count) return @[];
     // Prior is the immutable, already deduplicated order from the previous pass.

@@ -21,10 +21,10 @@ static NFBPullIMP NFBOriginalPull[4];
 static BOOL NFBHomeSwipeEnabled;
 static NSUInteger NFBHomeSwipeConfiguration;
 static char NFBHomeSwipeSessionKey;
-static BOOL NFBMiniBlocking104;
-void NFBMiniBlockSwipe104(BOOL block) {
-    if (block!=NFBMiniBlocking104) ++NFBHomeSwipeConfiguration;
-    NFBMiniBlocking104=block;
+static BOOL NFBMiniSwipeBlocked;
+void NFBSetMiniSwipeBlocked(BOOL block) {
+    if (block!=NFBMiniSwipeBlocked) ++NFBHomeSwipeConfiguration;
+    NFBMiniSwipeBlocked=block;
 }
 
 @interface NFBHomeSwipeSession : NSObject
@@ -143,7 +143,7 @@ static void NFBHomeSwipePull(id manager, SEL command, id tongue, double distance
         CGPoint translation = [recognizer translationInView:recognizer.view];
         CGPoint speed = [recognizer velocityInView:recognizer.view];
         if (!NFBHomeSwipeCanFinish(translation.x, translation.y, speed.x, speed.y)) return;
-        if (NFBMiniBlocking104) {
+        if (NFBMiniSwipeBlocked) {
             NFBDebugLog(@"mini104: blocked bottom swipe app=%@",session.bundle);
             return;
         }

@@ -145,11 +145,11 @@ if "BOOL halfHiddenColumn = collapsed && !split;" not in manager:
 group=manager.split('BOOL collapse=collapsed;',1)[1].split('NSMutableArray<NSString *> *displayApps',1)[0]
 for token in ['for (NSString *app in self.lastSwitcher ?: @[]) {','[notified containsObject:app]) continue;',
               'NSArray<NSString *> *recentGroup=switcherGroup;', 'fixedApps=recentGroup;', 'unreadScrollApps=notified;',
-              'UIScrollView *oldHost=self.fixedBackgroundHost;', 'NFBStableBackground96(']:
+              'UIScrollView *oldHost=self.fixedBackgroundHost;', 'NFBStableBackground(']:
     if token not in group: problems.append('shared rail missing '+token)
 if 'if (collapse)' in group or 'liveSwitcher' in group or 'separateEdgeSections' in manager:
     problems.append('split and edge cannot use separate background membership')
-for token in ['NFBSharedRailOffset97(oldOffset97,oldStep97,step,maxY)', 'BOOL fixedRow = [fixedApps containsObject:appID];','self.backgroundUnfoldSwipe.enabled=collapse;']:
+for token in ['NFBSharedRailOffset(priorRailOffset,priorRailStep,step,maxY)', 'BOOL fixedRow = [fixedApps containsObject:appID];','self.backgroundUnfoldSwipe.enabled=collapse;']:
     if token not in manager: problems.append('shared background viewport missing '+token)
 if "columnApps addObject:fullscreenApp" in manager:
     problems.append("the special fullscreen app row must not be reintroduced")

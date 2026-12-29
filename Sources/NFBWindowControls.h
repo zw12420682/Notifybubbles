@@ -48,4 +48,6 @@ BOOL NFBRecheckMovieDesktopAfterCleanup(NSArray<NSString *> *clearedApps);
 NFBOpenWindowObservation *NFBCaptureOpenWindows(void);
 BOOL NFBApplyMovieObservation(BOOL enabled, NFBOpenWindowObservation *observation);
 
-void NFBRearmMiniPlacement100(UIView *target,NSString *app);
+void NFBRearmMiniPlacement(UIView *target,NSString *app);
+
+NFBOpenWindowObservation *NFBPassiveMiniObservation(void);

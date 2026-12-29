@@ -1,3 +1,4 @@
+#include "NFBMiniPolicy.h"
 #include "NFBMiniTiming.h"
 #include "NFBMiniAnchor.h"
 #include "NFBDesktopGeometry.h"
@@ -9,6 +10,11 @@
 #include "NFBDesktopPullPolicy.h"
 #include "NFBMovieHandoff.h"
 int main(void) {
+    assert(NFBRecoveryAllowed(1,1,2,0));
+    assert(!NFBRecoveryAllowed(1,0,2,0) && !NFBRecoveryAllowed(0,1,2,0));
+    assert(!NFBRecoveryAllowed(1,1,3,0) && !NFBRecoveryAllowed(1,1,2,1));
+    assert(NFBFreshScan(.001) && !NFBFreshScan(.008) && !NFBFreshScan(-1));
+    assert(NFBPlacementNear(248,248.02) && !NFBPlacementNear(248,151) && !NFBPlacementNear(NAN,0));
     assert(NFBMotionDurationMS==220 && NFBMotionFadeMS==55 && NFBMotionDeadlineMS==450);
     assert(NFBNextMotionSample(224,224)==241);
     assert(NFBNextMotionSample(224,275)==292);
@@ -18,34 +24,34 @@ int main(void) {
     int probes=0;
     for (int t=NFBNextWindowProbe(0,0);t>=0;t=NFBNextWindowProbe(t,t)) { ++probes;assert(probes<=8); }
     assert(probes==8);
-    assert(!NFBHandoff108(0,1,3,0,.26));
-    assert(!NFBHandoff108(1,0,3,0,.26));
-    assert(!NFBHandoff108(1,1,2,0,.26));
-    assert(!NFBHandoff108(1,1,3,0,.22));
-    assert(NFBHandoff108(1,1,3,0,.26)==1);
-    assert(!NFBHandoff108(1,1,3,1,.28));
-    assert(NFBHandoff108(1,0,0,0,.45)==2);
-    assert(NFBHandoff108(1,1,3,1,NAN)==2);
-    assert(!NFBMiniReady105(.18,1,.17));
-    assert(!NFBMiniReady105(.04,1,.3));
-    assert(NFBMiniReady105(.1,1,.19));
-    assert(!NFBMiniReady105(.1,0,.2));
-    assert(NFBMiniReady105(.17,0,.25));
-    assert(fabs(NFBMiniTop104(47,390,844,3)*3-98)<.001);
-    assert(NFBMiniTop104(0,390,844,3)==0);
-    double top103=NFBMovieTop103(47,390,844,3);
+    assert(!NFBMiniHandoffState(0,1,3,0,.26));
+    assert(!NFBMiniHandoffState(1,0,3,0,.26));
+    assert(!NFBMiniHandoffState(1,1,2,0,.26));
+    assert(!NFBMiniHandoffState(1,1,3,0,.22));
+    assert(NFBMiniHandoffState(1,1,3,0,.26)==1);
+    assert(!NFBMiniHandoffState(1,1,3,1,.28));
+    assert(NFBMiniHandoffState(1,0,0,0,.45)==2);
+    assert(NFBMiniHandoffState(1,1,3,1,NAN)==2);
+    assert(!NFBMiniReady(.18,1,.17));
+    assert(!NFBMiniReady(.04,1,.3));
+    assert(NFBMiniReady(.1,1,.19));
+    assert(!NFBMiniReady(.1,0,.2));
+    assert(NFBMiniReady(.17,0,.25));
+    assert(fabs(NFBMiniTop(47,390,844,3)*3-98)<.001);
+    assert(NFBMiniTop(0,390,844,3)==0);
+    double top103=NFBMiniMovieReferenceTop(47,390,844,3);
     assert(fabs(top103*3-104)<.001);
-    assert(fabs(47+NFBMiniTopDelta102(top103,47)-top103)<.001);
-    assert(NFBMovieTop103(59,393,852,3)==59);
-    assert(NFBMovieTop103(47,844,390,3)==47);
-    assert(NFBMovieTop103(0,390,844,3)==0);
-    assert(NFBMiniTopDelta102(47,49)==-2);
-    assert(NFBMiniTopDelta102(47,47)==0);
-    assert(NFBMiniTopDelta102(59,47)==12);
+    assert(fabs(47+NFBMiniTopDelta(top103,47)-top103)<.001);
+    assert(NFBMiniMovieReferenceTop(59,393,852,3)==59);
+    assert(NFBMiniMovieReferenceTop(47,844,390,3)==47);
+    assert(NFBMiniMovieReferenceTop(0,390,844,3)==0);
+    assert(NFBMiniTopDelta(47,49)==-2);
+    assert(NFBMiniTopDelta(47,47)==0);
+    assert(NFBMiniTopDelta(59,47)==12);
     for (int width=60;width<=130;width+=5) {
-        assert(NFBMiniLeft102(390,width,0)>=0);
-        assert(NFBMiniLeft102(390,width,1)+width/2.0==195);
-        assert(NFBMiniLeft102(390,width,2)+width<=390);
+        assert(NFBMiniLeft(390,width,0)>=0);
+        assert(NFBMiniLeft(390,width,1)+width/2.0==195);
+        assert(NFBMiniLeft(390,width,2)+width<=390);
     }
     assert(!NFBMovieHandoffReady(true,true,.107));
     assert(!NFBMovieHandoffReady(false,true,.2));

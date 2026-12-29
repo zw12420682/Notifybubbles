@@ -1,8 +1,5 @@
-#import "NFBMiniTiming.h"
-#import <substrate.h>
+#import "NFBMiniController.h"
 #import <objc/runtime.h>
-#import "NFBMiniAnchor.h"
-#import "NFBDeckOrder.h"
 #import "NFBLayoutLogGate.h"
 #import "NFBRailScrolling.h"
 #import "NFBDesktopHost.h"
@@ -102,12 +99,6 @@ static double NFBNumber(NSString *key, double fallback) {
 }
 @end
 
-@interface NFBMiniHit102 : UIView @end
-@implementation NFBMiniHit102
-- (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
-    UIView *hit=[super hitTest:point withEvent:event];return hit==self?nil:hit;
-}
-@end
 @interface NFBWindow : UIWindow
 @end
 @implementation NFBWindow
@@ -202,45 +193,10 @@ static double NFBNumber(NSString *key, double fallback) {
 }
 @end
 
-@interface NFBManager () <UIScrollViewDelegate, UIGestureRecognizerDelegate, NFBRailHitDelegate>
+@interface NFBManager () <NFBMiniHost, UIScrollViewDelegate, UIGestureRecognizerDelegate, NFBRailHitDelegate>
+@property(nonatomic,strong) NFBMiniController *miniController;
 @property(nonatomic, strong) NFBStore *store;
 @property(nonatomic, strong) NFBWindow *window;
-@property(nonatomic) BOOL nfbDeckOn;
-@property(nonatomic,copy) NSString *nfbFront107;
-@property(nonatomic) CFTimeInterval nfbUntil107;
-@property(nonatomic) NSUInteger nfbEpoch107;
-@property(nonatomic) BOOL nfbSent107,nfbShrink107,nfbRecover107;
-@property(nonatomic,strong) NSMutableDictionary<NSString *,NSNumber *> *nfbPositions106;
-@property(nonatomic,copy) NSString *nfbDragging106;
-@property(nonatomic,weak) UIPanGestureRecognizer *nfbPan106;
-@property(nonatomic) CFTimeInterval nfbRelease106;
-@property(nonatomic,strong) UIView *nfbMotion105;
-@property(nonatomic,weak) UIView *nfbUp108,*nfbDown108;
-@property(nonatomic) BOOL nfbEnded108,nfbFading108;
-@property(nonatomic) CFTimeInterval nfbStart108;
-@property(nonatomic) NSUInteger nfbStable108;
-@property(nonatomic) CGRect nfbA108,nfbB108;
-@property(nonatomic) NSUInteger nfbMotionToken105;
-@property(nonatomic) CFTimeInterval nfbMotionStart105;
-@property(nonatomic,strong) UIView *nfbDeck;
-@property(nonatomic,strong) NSTimer *nfbMiniTimer;
-@property(nonatomic,strong) NSHashTable<UIView *> *nfbCreated99;
-@property(nonatomic,strong) NSMapTable<UIView *,NSArray *> *nfbMiniGeometry;
-@property(nonatomic,copy) NSArray<NSString *> *nfbSlots;
-@property(nonatomic,copy) NSString *nfbMain,*nfbWanted;
-@property(nonatomic,strong) UIView *nfbBlack101;
-@property(nonatomic,strong) UIButton *nfbExit101;
-@property(nonatomic,strong) NSMutableOrderedSet<NSString *> *nfbAge101;
-@property(nonatomic,strong) UIView *nfbStatus104;
-@property(nonatomic) CFTimeInterval nfbDeckDeadline,nfbDeckMiss,nfbMiniNext;
-@property(nonatomic,strong) NSHashTable<UIView *> *nfbExisting100;
-@property(nonatomic,weak) UIView *nfbCandidate100;
-@property(nonatomic) CFTimeInterval nfbSince100;
-@property(nonatomic) CGFloat nfbBottom100;
-@property(nonatomic) BOOL nfbShrunk100;
-- (void)nfbRoute100:(NSString *)app;
-- (void)nfbMiniTick99;
-- (void)nfbStopDeck;
 - (id)iconForApp:(NSString *)appID;
 @property(nonatomic, strong) NFBRail *rail;
 @property(nonatomic, strong) NFBRail *fixedBackgroundHost;
@@ -512,6 +468,7 @@ static BOOL edgeRailHugging(BOOL halfHidden, BOOL expanded) {
 }
 - (instancetype)init {
     if ((self = [super init])) {
+        _miniController=[[NFBMiniController alloc] initWithHost:self];
         _store = [NFBStore new];
         _buttons = [NSMutableDictionary dictionary];
         _icons = [NSCache new]; _icons.countLimit = 128;
@@ -640,7 +597,7 @@ static BOOL edgeRailHugging(BOOL halfHidden, BOOL expanded) {
     [favoriteOrder addObjectsFromArray:selected.array];
     self.favoriteApps = favoriteOrder.array;
     if (!self.enabled) {
-        [self nfbStopDeck];
+        [self.miniController nfbStop];
         [NFBSplitCoordinator.shared closeDesktop];
         NFBSetCaptureHidden(self.window.rootViewController.view, NO);
         [self.timer invalidate]; self.timer = nil; [self clear];
@@ -1068,549 +1025,9 @@ static NSString *NFBFrontmostAppID(void) {
     [self.window bringSubviewToFront:self.railStowHandle];
     NFBSetCaptureHidden(self.railStowHandle,self.hideInScreenshots);
 }
-static NSString *NFBMiniID99(UIView *v) {
-    return NFBString(NFBCheckedObject(v,@"bundleID"));
-}
-static UIView *NFBMiniFind99(NSArray *list,NSString *app,UIWindowScene *scene) {
-    for (UIView *v in list) if (v.window.windowScene==scene && [NFBMiniID99(v) isEqual:app]) return v;
-    return nil;
-}
-static void (*NFBTapOriginal106)(id,SEL,id);
-static void (*NFBPanOriginal106)(id,SEL,id);
-static BOOL NFBHooks106;
-static BOOL NFBManaged106(NFBManager *m,UIView *v) {
-    return m.nfbDeckOn && [v isKindOfClass:UIView.class] && v.window && v.window.windowScene==m.window.windowScene &&
-        [m.nfbSlots containsObject:NFBMiniID99(v)] && NFBCheckedBool(v,@"miniWindowModeEnabled",NO);
-}
-static void NFBTap106(id object,SEL cmd,id gesture) {
-    if (!NSThread.isMainThread) { NFBTapOriginal106(object,cmd,gesture);return; }
-    NFBManager *m=NFBManager.shared;
-    if (!NFBManaged106(m,object) || ![gesture isKindOfClass:UITapGestureRecognizer.class]) {
-        NFBTapOriginal106(object,cmd,gesture);return;
-    }
-    if ([(UITapGestureRecognizer *)gesture state]==UIGestureRecognizerStateEnded && !m.nfbWanted &&
-        !m.nfbDragging106 && CACurrentMediaTime()>=m.nfbRelease106 && !NFBKeyboardVisible())
-        [m nfbRoute100:NFBMiniID99(object)];
-}
-static void NFBPan106(id object,SEL cmd,id gesture) {
-    if (!NSThread.isMainThread || ![gesture isKindOfClass:UIPanGestureRecognizer.class]) { NFBPanOriginal106(object,cmd,gesture);return; }
-    NFBManager *m=NFBManager.shared;UIPanGestureRecognizer *pan=gesture;
-    BOOL owned=m.nfbPan106==pan || NFBManaged106(m,object);
-    if (owned && pan.state==UIGestureRecognizerStateBegan && !m.nfbDragging106) {
-        m.nfbDragging106=NFBMiniID99(object);m.nfbPan106=pan;
-        NFBDebugLog(@"mini106: begin %@",m.nfbDragging106);
-    }
-    BOOL end=m.nfbPan106==pan && (pan.state==UIGestureRecognizerStateEnded || pan.state==UIGestureRecognizerStateCancelled || pan.state==UIGestureRecognizerStateFailed);
-    NFBPanOriginal106(object,cmd,gesture);
-    if (end && m.nfbDeckOn) {
-        m.nfbPan106=nil;m.nfbRelease106=CACurrentMediaTime()+.32;
-        NFBDebugLog(@"mini106: end %@ closing=%d",m.nfbDragging106,NFBCheckedBool(object,@"isClosingWithKeepAliveAnimation",NO));
-    }
-}
-static BOOL NFBInstall106(UIView *v) {
-    if (NFBHooks106) return YES;
-    Class cls=NFBTrollFloatingWindowClass();
-    if (!cls || ![v isKindOfClass:cls]) return NO;
-    SEL tap=NSSelectorFromString(@"handleMiniModeOverlayTap:"),pan=NSSelectorFromString(@"handleMiniModeOverlayPan:");
-    for (NSString *name in @[NSStringFromSelector(tap),NSStringFromSelector(pan)]) {
-        SEL sel=NSSelectorFromString(name);Method method=class_getInstanceMethod(cls,sel);
-        NSMethodSignature *sig=NFBSignature(v,sel);
-        if (!method || sig.numberOfArguments!=3 || strcmp(sig.methodReturnType,"v") || [sig getArgumentTypeAtIndex:2][0]!='@') return NO;
-    }
-    MSHookMessageEx(cls,pan,(IMP)NFBPan106,(IMP *)&NFBPanOriginal106);
-    MSHookMessageEx(cls,tap,(IMP)NFBTap106,(IMP *)&NFBTapOriginal106);
-    NFBHooks106=NFBPanOriginal106 && NFBTapOriginal106;
-    NFBDebugLog(@"mini106: native gestures=%d",NFBHooks106);return NFBHooks106;
-}
-- (void)nfbSyncSlots106:(NSString *)selected {
-    NSNumber *prior=selected?self.nfbPositions106[selected]:nil;
-    for (NSString *app in self.nfbPositions106.allKeys) if (![self.nfbSlots containsObject:app]) [self.nfbPositions106 removeObjectForKey:app];
-    for (NSString *app in self.nfbSlots) if (!self.nfbPositions106[app]) {
-        self.nfbPositions106[app]=NFBFreeSlot106(self.nfbPositions106.allValues,prior);prior=nil;
-    }
-}
-- (BOOL)nfbDragBusy106:(NFBOpenWindowObservation *)obs scene:(UIWindowScene *)scene now:(CFTimeInterval)now {
-    NSString *app=self.nfbDragging106;if (!app) return NO;
-    UIPanGestureRecognizer *pan=self.nfbPan106;
-    if (pan && (pan.state==UIGestureRecognizerStateBegan || pan.state==UIGestureRecognizerStateChanged)) return YES;
-    if (!self.nfbRelease106) self.nfbRelease106=now+.32;
-    if (now<self.nfbRelease106 || !obs.sceneAvailable || !obs.classAvailable) return YES;
-    UIView *mini=NFBMiniFind99(obs.miniWindows,app,scene);
-    UIView *expanded=NFBMiniFind99(obs.windows,app,scene);
-    if (!mini && !expanded) {
-        if (now<self.nfbRelease106+.36) return YES;
-        NFBDebugLog(@"mini106: closed %@ slot=%@",app,self.nfbPositions106[app]);
-        self.nfbSlots=NFBSlots100(self.nfbSlots,app,nil);[self.nfbAge101 removeObject:app];[self nfbSyncSlots106:nil];
-        [self setNeedsRefresh];
-    } else NFBDebugLog(@"mini106: return %@ slot=%@",app,self.nfbPositions106[app]);
-    self.nfbDragging106=nil;self.nfbPan106=nil;self.nfbRelease106=0;return NO;
-}
-static BOOL NFBMiniChange99(UIView *v,BOOL mini) {
-    if (!v.window || NFBCheckedBool(v,@"isClosingWithKeepAliveAnimation",YES) || NFBCheckedBool(v,@"isTransitioningFromMiniMode",YES)) return NO;
-    @try {
-        SEL action=NSSelectorFromString(@"setMiniWindowModeEnabled:animated:");
-        NSMethodSignature *sig=NFBSignature(v,action);
-        if (sig.numberOfArguments!=4 || strcmp(sig.methodReturnType,"v") ||
-            strcmp([sig getArgumentTypeAtIndex:2],@encode(BOOL)) || strcmp([sig getArgumentTypeAtIndex:3],@encode(BOOL))) return NO;
-        ((void(*)(id,SEL,BOOL,BOOL))objc_msgSend)(v,action,mini,NO);
-        NFBInvalidateWindowState();return YES;
-    } @catch (__unused NSException *e) { return NO; }
-}
-- (void)nfbRestoreMini99:(UIView *)v {
-    NSArray *record=[self.nfbMiniGeometry objectForKey:v];if (!record) return;
-    [self.nfbMiniGeometry removeObjectForKey:v];
-    if (!v.window || !NFBCheckedBool(v,@"miniWindowModeEnabled",NO)) return;
-    if (CGPointEqualToPoint(v.center,[record[1] CGPointValue]) && [record[2] pointerValue]==(__bridge const void *)v.superview)
-        v.center=[record[0] CGPointValue];
-}
-- (void)nfbEndMotion105 {
-    self.nfbMotionToken105++;
-    self.nfbUp108=nil;self.nfbDown108=nil;self.nfbEnded108=NO;self.nfbFading108=NO;self.nfbStable108=0;
-    [self.nfbMotion105 removeFromSuperview];self.nfbMotion105=nil;
-    self.nfbMotionStart105=0;
-}
-- (void)nfbCheck108:(NSUInteger)token {
-    UIView *cover=self.nfbMotion105;
-    if (!cover || token!=self.nfbMotionToken105 || self.nfbFading108) return;
-    if (!self.nfbDeckOn || !self.enabled || self.window.hidden || [self isLocked] || NFBKeyboardVisible() || NFBSplitCoordinator.shared.movieActive) { [self nfbEndMotion105];return; }
-    UIView *up=self.nfbUp108,*down=self.nfbDown108;
-    BOOL committed=!self.nfbWanted && up.window && down.window && [NFBMiniID99(down) isEqual:self.nfbMain] &&
-        [self.nfbSlots containsObject:NFBMiniID99(up) ?: @""];
-    BOOL valid=committed && !up.hidden && !down.hidden && up.alpha>.98 && down.alpha>.98 &&
-        NFBCheckedBool(up,@"miniWindowModeEnabled",NO) && !NFBCheckedBool(down,@"miniWindowModeEnabled",YES) &&
-        !NFBCheckedBool(up,@"isTransitioningFromMiniMode",YES) && !NFBCheckedBool(down,@"isTransitioningFromMiniMode",YES);
-    if (valid) {
-        CGRect a=[down convertRect:down.bounds toView:cover], b=[up convertRect:up.bounds toView:cover];
-        valid=!CGRectIsEmpty(a) && !CGRectIsEmpty(b) && a.size.width>b.size.width && CGRectGetMidY(a)>CGRectGetMidY(b) &&
-            CGRectIntersectsRect(a,cover.bounds) && CGRectIntersectsRect(b,cover.bounds);
-        if (valid) {
-            BOOL same=CGRectEqualToRect(CGRectIntegral(a),CGRectIntegral(self.nfbA108)) && CGRectEqualToRect(CGRectIntegral(b),CGRectIntegral(self.nfbB108));
-            self.nfbStable108=same?self.nfbStable108+1:1;self.nfbA108=a;self.nfbB108=b;
-        }
-    }
-    if (!valid) self.nfbStable108=0;
-    double age=CACurrentMediaTime()-self.nfbStart108;
-    int state=NFBHandoff108(self.nfbEnded108,committed,(int)self.nfbStable108,self.nfbFading108,age);
-    if (state==2) { [self nfbEndMotion105];return; }
-    if (!state) return;
-    self.nfbFading108=YES;
-    UIView *railUp=[cover viewWithTag:10901],*railPlate=[cover viewWithTag:10902];
-    if (railUp && railPlate) {
-        [UIView animateWithDuration:NFBMotionFadeMS/1000.0 animations:^{railUp.frame=self.nfbB108;railPlate.frame=self.nfbA108;}];
-    }
-    NFBDebugLog(@"mini108: handoff %.0fms stable=%lu",age*1000,(unsigned long)self.nfbStable108);
-    // Drop only the two temporary mattes while both snapshots remain opaque.
-    [UIView performWithoutAnimation:^{
-        for (UIView *v in cover.subviews) if (v.tag==10801) [v removeFromSuperview];
-    }];
-    [UIView animateWithDuration:NFBMotionFadeMS/1000.0 delay:0 options:UIViewAnimationOptionCurveEaseOut animations:^{cover.alpha=0;}
-        completion:^(__unused BOOL done){ if (token==self.nfbMotionToken105 && self.nfbMotion105==cover) [self nfbEndMotion105]; }];
-}
-// Schedule only the next check. Skip expired slots on a busy main queue;
-// never enqueue a burst of catch-up callbacks or retain an obsolete snapshot.
-- (void)nfbSampleHandoff:(NSUInteger)token atMS:(int)ms {
-    if (token!=self.nfbMotionToken105 || !self.nfbMotion105 || self.nfbFading108 || ms<0) return;
-    double age=CACurrentMediaTime()-self.nfbStart108;
-    if (!isfinite(age) || age<0 || age>=NFBMotionDeadlineMS/1000.0) return;
-    int64_t wait=(int64_t)(fmax(0,ms/1000.0-age)*NSEC_PER_SEC);
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,wait),dispatch_get_main_queue(),^{
-        if (token!=self.nfbMotionToken105 || self.nfbFading108 || !self.nfbMotion105) return;
-        @try {
-            [self nfbCheck108:token];
-            if (token!=self.nfbMotionToken105 || self.nfbFading108 || !self.nfbMotion105) return;
-            double elapsed=(CACurrentMediaTime()-self.nfbStart108)*1000;
-            if (elapsed>=0 && elapsed<NFBMotionLimitMS)
-                [self nfbSampleHandoff:token atMS:NFBNextMotionSample(ms,(int)elapsed)];
-        } @catch (__unused NSException *error) { if (token==self.nfbMotionToken105) [self nfbEndMotion105]; }
-    });
-}
-- (void)nfbAnimateCover:(UIView *)cover lower:(CGRect)a upper:(CGRect)b changes:(void (^)(void))changes {
-    self.nfbMotion105=cover;self.nfbStart108=CACurrentMediaTime();self.nfbA108=a;self.nfbB108=b;
-    NSUInteger token=self.nfbMotionToken105;
-    [UIView animateWithDuration:NFBMotionDurationMS/1000.0 delay:0
-        options:UIViewAnimationOptionCurveEaseInOut | UIViewAnimationOptionBeginFromCurrentState
-        animations:changes completion:^(__unused BOOL done){
-            if (token==self.nfbMotionToken105 && self.nfbMotion105==cover) self.nfbEnded108=YES;
-        }];
-    [self nfbSampleHandoff:token atMS:NFBMotionFirstMS];
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)NFBMotionDeadlineMS*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
-        if (token!=self.nfbMotionToken105 || !self.nfbMotion105) return;
-        NFBDebugLog(@"mini108: deadline stable=%lu fading=%d",(unsigned long)self.nfbStable108,self.nfbFading108);
-        [self nfbEndMotion105];
-    });
-}
-- (void)nfbRail109:(NFBBubble *)source large:(UIView *)large observation:(NFBOpenWindowObservation *)obs {
-    if (!large.window || !source.window || !source.imageView.image || self.window.hidden || NFBKeyboardVisible() || UIAccessibilityIsReduceMotionEnabled()) return;
-    NSNumber *slot=NFBFreeSlot106(self.nfbPositions106.allValues,nil);
-    if (!slot) return;
-    UIView *root=self.window.rootViewController.view;
-    CGRect a=[large convertRect:large.bounds toView:root];
-    CGRect icon=[source.imageView convertRect:source.imageView.bounds toView:root];
-    if (CGRectIsEmpty(a) || CGRectIsEmpty(icon) || !CGRectIntersectsRect(root.bounds,icon) || !CGRectContainsRect(CGRectInset(root.bounds,-2,-2),a)) return;
-    CGFloat width=root.bounds.size.width;
-    CGFloat y=NFBMiniTop104(MAX(root.safeAreaInsets.top,self.window.safeAreaInsets.top),width,root.bounds.size.height,self.window.screen.scale);
-    CGSize size=CGSizeMake(width*.305,width*.305*16/9);
-    for (UIView *sample in obs.miniWindows) {
-        if (![self.nfbSlots containsObject:NFBMiniID99(sample) ?: @""]) continue;
-        CGRect prior=[sample convertRect:sample.bounds toView:root];
-        if (prior.size.width>20 && prior.size.width<a.size.width && prior.size.height>30) {size=prior.size;break;}
-    }
-    CGRect b=CGRectMake(NFBMiniLeft102(width,size.width,slot.unsignedIntValue),y,size.width,size.height);
-    @try {
-        UIView *up=[large snapshotViewAfterScreenUpdates:NO];
-        if (!up || up==large || up.superview) return;
-        UIView *cover=[[UIView alloc] initWithFrame:root.bounds];cover.userInteractionEnabled=NO;cover.accessibilityElementsHidden=YES;
-        UIView *back=[[UIView alloc] initWithFrame:a];back.tag=10801;back.backgroundColor=UIColor.blackColor;[cover addSubview:back];
-        up.frame=a;up.clipsToBounds=YES;up.tag=10901;[cover addSubview:up];
-        UIView *plate=[[UIView alloc] initWithFrame:icon];plate.tag=10902;plate.clipsToBounds=YES;
-        plate.backgroundColor=[UIColor colorWithWhite:.105 alpha:1];plate.layer.cornerRadius=icon.size.width*.23;
-        UIImageView *mark=[[UIImageView alloc] initWithImage:source.imageView.image];mark.frame=plate.bounds;
-        mark.layer.cornerRadius=icon.size.width*.23;mark.clipsToBounds=YES;[plate addSubview:mark];[cover addSubview:plate];[root addSubview:cover];
-        [self nfbAnimateCover:cover lower:a upper:b changes:^{
-            up.frame=b;plate.frame=a;plate.layer.cornerRadius=24;
-            mark.frame=CGRectMake((a.size.width-56)/2,(a.size.height-56)/2,56,56);mark.layer.cornerRadius=13;
-        }];
-        NFBDebugLog(@"mini109: rail app=%@ slot=%@",source.appID,slot);
-    } @catch (__unused NSException *error) { [self nfbEndMotion105]; }
-}
-- (void)nfbPrepare105:(UIView *)large mini:(UIView *)small {
-    if (!large.window || !small.window || UIAccessibilityIsReduceMotionEnabled() || NFBKeyboardVisible() || self.window.hidden) return;
-    UIView *root=self.window.rootViewController.view;
-    CGRect a=[large convertRect:large.bounds toView:root],b=[small convertRect:small.bounds toView:root];
-    if (CGRectIsEmpty(a) || CGRectIsEmpty(b) || !CGRectContainsRect(CGRectInset(root.bounds,-2,-2),a) ||
-        !CGRectContainsRect(root.bounds,b) || a.size.width<=b.size.width || CGRectGetMidY(a)<=CGRectGetMidY(b)) return;
-    @try {
-        UIView *down=[small snapshotViewAfterScreenUpdates:NO],*up=[large snapshotViewAfterScreenUpdates:NO];
-        if (!down || !up || down==up || down.superview || up.superview || down==small || up==large) return;
-        UIView *cover=[[UIView alloc] initWithFrame:root.bounds];
-        cover.accessibilityElementsHidden=YES;cover.userInteractionEnabled=NO;
-        for (NSValue *box in @[[NSValue valueWithCGRect:a],[NSValue valueWithCGRect:b]]) {
-            UIView *back=[[UIView alloc] initWithFrame:box.CGRectValue];back.tag=10801;back.backgroundColor=UIColor.blackColor;[cover addSubview:back];
-        }
-        up.frame=a;down.frame=b;up.clipsToBounds=YES;down.clipsToBounds=YES;
-        [cover addSubview:up];[cover addSubview:down];[root addSubview:cover];
-        [self nfbAnimateCover:cover lower:a upper:b changes:^{
-            up.frame=b;down.frame=a;
-        }];
-    } @catch (__unused NSException *ex) { [self nfbEndMotion105]; }
-}
-- (void)nfbProbeApp:(NSString *)app token:(NSUInteger)token start:(CFTimeInterval)start afterMS:(int)previous {
-    if (!self.nfbDeckOn || token!=self.nfbMotionToken105 || ![self.nfbWanted isEqual:app]) return;
-    double elapsed=(CACurrentMediaTime()-start)*1000;
-    if (!isfinite(elapsed) || elapsed<0 || elapsed>=420) return;
-    int next=NFBNextWindowProbe(previous,(int)elapsed);
-    if (next<0) return;
-    int64_t wait=(int64_t)((next-elapsed)*NSEC_PER_MSEC);
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,wait),dispatch_get_main_queue(),^{
-        if (!self.nfbDeckOn || token!=self.nfbMotionToken105 || ![self.nfbWanted isEqual:app]) return;
-        @try {
-            NFBInvalidateWindowState();[self nfbMiniTick99];
-            [self nfbProbeApp:app token:token start:start afterMS:next];
-        } @catch (NSException *error) {
-            NFBDebugLog(@"mini105: probe %@",error.name);
-            if (token==self.nfbMotionToken105) [self nfbEndMotion105];
-        }
-    });
-}
-- (void)nfbStopDeck {
-    [self nfbEndMotion105];
-    [self.nfbBlack101 removeFromSuperview];self.nfbBlack101=nil;
-    [self.nfbExit101 removeFromSuperview];self.nfbExit101=nil;
-    NFBMiniBlockSwipe104(NO);
-    [self.nfbStatus104 removeFromSuperview];self.nfbStatus104=nil;
-    self.nfbPositions106=nil;self.nfbPan106=nil;self.nfbDragging106=nil;self.nfbRelease106=0;
-    self.nfbFront107=nil;self.nfbDeckOn=NO;[self.nfbMiniTimer invalidate];self.nfbMiniTimer=nil;
-    [self.nfbDeck removeFromSuperview];self.nfbDeck=nil;
-    for (UIView *v in self.nfbMiniGeometry.keyEnumerator.allObjects) [self nfbRestoreMini99:v];
-    for (UIView *v in self.nfbCreated99.allObjects) {
-        if (!v.window || [self.nfbExisting100 containsObject:v] || [NFBMiniID99(v) isEqual:self.nfbMain] || !NFBCheckedBool(v,@"miniWindowModeEnabled",NO)) continue;
-        @try {
-            SEL close=NSSelectorFromString(@"closeWindowWithoutTerminatingProcessWithoutAnimation");
-            NSMethodSignature *sig=NFBSignature(v,close);
-            if (sig.numberOfArguments==2 && !strcmp(sig.methodReturnType,"v")) ((void(*)(id,SEL))objc_msgSend)(v,close);
-        } @catch (__unused NSException *e) {}
-    }
-    self.nfbExisting100=nil;self.nfbCandidate100=nil;self.nfbShrunk100=NO;
-    self.nfbCreated99=nil;self.nfbMiniGeometry=nil;self.nfbSlots=nil;self.nfbMain=nil;self.nfbWanted=nil;
-    self.nfbDeckDeadline=0;self.nfbMiniNext=0;self.nfbAge101=nil;self.nfbDeckMiss=0;
-    NFBInvalidateWindowState();[self setNeedsRefresh];
-}
-- (void)nfbBlack101:(UIView *)win {
-    UIView *parent=win.superview;UIWindow *host=win.window;
-    if (!host || !parent || host.windowScene!=self.window.windowScene) return;
-    UIView *black=self.nfbBlack101;
-    if (!black) { black=[UIView new];black.backgroundColor=UIColor.blackColor;black.userInteractionEnabled=NO;black.accessibilityElementsHidden=YES;self.nfbBlack101=black; }
-    // Same backing plane as movie mode, below the lowest Open window.
-    CGRect rect=host.bounds;
-    CGRect backdrop=[parent convertRect:rect fromView:host];
-    if (!CGRectEqualToRect(black.frame,backdrop)) black.frame=backdrop;
-    // If the system status area is transparent, supply black under the
-    // original glyphs using the wallpaper layer, never an upper overlay.
-    CGFloat safe=MAX(self.window.safeAreaInsets.top,host.safeAreaInsets.top);
-    UIWindow *wall=nil;
-    if (safe>0 && safe<rect.size.height/3) for (UIWindow *candidate in host.windowScene.windows) {
-        if (!candidate.hidden && !candidate.userInteractionEnabled && candidate.windowLevel<UIWindowLevelNormal &&
-            CGSizeEqualToSize(candidate.bounds.size,rect.size) && [NSStringFromClass(candidate.class) isEqual:@"_SBWallpaperSecureWindow"]) { wall=candidate;break; }
-    }
-    if (!wall || self.nfbStatus104.superview!=wall) { [self.nfbStatus104 removeFromSuperview];self.nfbStatus104=nil; }
-    if (wall) {
-        if (!self.nfbStatus104) {
-            UIView *band=[UIView new];band.backgroundColor=UIColor.blackColor;band.userInteractionEnabled=NO;band.accessibilityElementsHidden=YES;
-            [wall addSubview:band];self.nfbStatus104=band;
-            NFBDebugLog(@"mini104: status black height=%.2f",safe);
-        }
-        rect.size.height=safe;
-        CGRect status=CGRectIntersection(wall.bounds,[wall convertRect:rect fromWindow:host]);
-        if (!CGRectIsEmpty(status) && !CGRectEqualToRect(self.nfbStatus104.frame,status)) self.nfbStatus104.frame=status;
-    }
-    for (UIView *child in parent.subviews) {
-        if (child==black) break;
-        if ([child isKindOfClass:NFBTrollFloatingWindowClass()]) { [parent insertSubview:black belowSubview:child];break; }
-    }
-}
-- (BOOL)nfbTrim101:(NFBOpenWindowObservation *)obs {
-    if (self.nfbSlots.count<3) return YES;
-    NSString *app=self.nfbAge101.firstObject;
-    if (!app || ![self.nfbSlots containsObject:app]) return NO;
-    UIView *v=NFBMiniFind99(obs.miniWindows,app,self.window.windowScene);
-    if (!v || ![self.nfbCreated99 containsObject:v] || [self.nfbExisting100 containsObject:v]) return NO;
-    SEL sel=NSSelectorFromString(@"closeWindowWithoutTerminatingProcessWithoutAnimation");
-    NSMethodSignature *sig=NFBSignature(v,sel);
-    if (sig.numberOfArguments!=2 || strcmp(sig.methodReturnType,"v")) return NO;
-    @try {
-        [self nfbRestoreMini99:v];((void(*)(id,SEL))objc_msgSend)(v,sel);
-        [self.nfbCreated99 removeObject:v];[self.nfbAge101 removeObject:app];
-        self.nfbSlots=NFBSlots100(self.nfbSlots,app,nil);[self nfbSyncSlots106:nil];
-        NFBDebugLog(@"mini101: evict %@",app);return YES;
-    } @catch (__unused NSException *ex) { return NO; }
-}
-- (void)nfbMiniTap99:(UIButton *)sender {
-    if (sender.superview==self.nfbDeck) [self nfbRoute100:sender.accessibilityIdentifier];
-}
-- (BOOL)nfbBegin101:(NSString *)app source109:(NFBBubble *)source {
-    if (self.nfbFront107 || self.nfbDragging106 || !self.nfbDeckOn || !self.enabled || [self isLocked] || self.nfbWanted ||
-        NFBSplitCoordinator.shared.movieActive || NFBDesktopSplitActive()) return NO;
-    if ((!app.length || NFBIsSystemDesktop(app) || [self.closingApps containsObject:app] || [self.nfbMain isEqual:app])) return NO;
-    NFBInvalidateWindowState();NFBOpenWindowObservation *obs=NFBCaptureOpenWindows();UIWindowScene *scene=self.window.windowScene;
-    UIView *large=NFBMiniFind99(obs.windows,self.nfbMain,scene);
-    if (!scene || !obs.sceneAvailable || !obs.classAvailable || obs.landscapeWindows.count ||
-        (self.nfbMain.length && !large) || obs.portrait!=large) return NO;
-    UIView *small=app?NFBMiniFind99(obs.miniWindows,app,scene):nil;
-    BOOL slot=app && [self.nfbSlots containsObject:app];
-    if (slot && !small) return NO;
-    if (![self acceptGestureForKey:@"mini101"]) return NO;
-    [NFBSplitCoordinator.shared beginUserWindowOperation];
-    if (large && !slot && ![self nfbTrim101:obs]) { [self showOpenNotice:@"无法安全移出最早的小窗"];return NO; }
-    [self nfbEndMotion105];
-    self.nfbMotionStart105=CACurrentMediaTime();
-    self.nfbWanted=app;self.nfbDeckDeadline=self.nfbMotionStart105+3.5;
-    if (slot && large && small) [self nfbPrepare105:large mini:small];
-    else if (!slot && source) [self nfbRail109:source large:large observation:obs];
-    self.nfbCandidate100=nil;self.nfbDeck.hidden=YES;self.nfbMiniNext=CACurrentMediaTime()+.035;
-    BOOL ok=!large || NFBMiniChange99(large,YES);
-    if (ok && small) {
-        // No intermediate move to Open's corner before expansion.
-        ok=NFBMiniChange99(small,NO);
-    }
-    else if (ok && app) {
-        BOOL front=!NFBCurrentWindowState().home && [NFBCurrentWindowState().frontApp isEqual:app];
-        ok=front?NFBSplitTrollFrontmostApp():NFBOpenTrollApp(app);
-    }
-    if (ok) [self nfbProbeApp:app token:self.nfbMotionToken105 start:CACurrentMediaTime() afterMS:0];else [self nfbEndMotion105];
-    NFBDebugLog(@"mini105: request %@ -> %@ accepted=%d",self.nfbMain,app,ok);
-    if (!ok) {
-        if (large && NFBCheckedBool(large,@"miniWindowModeEnabled",NO)) NFBMiniChange99(large,NO);
-        self.nfbWanted=nil;self.nfbDeckDeadline=0;[self showOpenNotice:@"Open 未接受切换"]; }
-    return ok;
-}
-- (void)nfbRoute100:(NSString *)app { [self nfbBegin101:app source109:nil]; }
-- (void)nfbCloseVacant101 { [self nfbStopDeck]; }
-- (void)nfbStartMini99:(UIView *)target {
-    NSString *main=NFBMiniID99(target);
-    if (!main.length || !target.window) return;
-    NFBInvalidateWindowState();
-    NFBWindowState *entry=NFBCurrentWindowState();
-    NSString *front=entry.frontApp;
-    if (NFBFrontEligible107(entry.home,front,main) && ![self.closingApps containsObject:front]) {
-        self.nfbFront107=front;self.nfbUntil107=CACurrentMediaTime()+3.5;
-        self.nfbSent107=NO;self.nfbShrink107=NO;self.nfbRecover107=NO;
-        self.nfbEpoch107=NFBSplitCoordinator.shared.operationEpoch;
-    }
-    NFBDebugLog(@"mini107: entry home=%d front=%@ lower=%@",entry.home,front,main);
-    NSArray *slots=@[];self.nfbAge101=[NSMutableOrderedSet orderedSet];
-    self.nfbExit101=[UIButton buttonWithType:UIButtonTypeSystem];self.nfbExit101.hidden=YES;
-    [self.nfbExit101 setImage:[UIImage systemImageNamed:@"rectangle.stack.fill"] forState:UIControlStateNormal];
-    self.nfbExit101.backgroundColor=UIColor.secondarySystemBackgroundColor;self.nfbExit101.layer.cornerRadius=12;
-    self.nfbExit101.accessibilityLabel=@"退出三小窗";
-    [self.nfbExit101 addTarget:self action:@selector(nfbCloseVacant101) forControlEvents:UIControlEventTouchUpInside];
-    [self.window addSubview:self.nfbExit101];[self nfbBlack101:target];
-    self.nfbExisting100=[NSHashTable weakObjectsHashTable];
-    for (UIView *existing in NFBCaptureOpenWindows().miniWindows) [self.nfbExisting100 addObject:existing];
-    self.nfbBottom100=CGRectGetMinY(NFBWindowFrameInView(target,self.window.rootViewController.view))-5;
-    self.nfbPositions106=[NSMutableDictionary dictionary];NFBInstall106(target);
-    self.nfbMain=main;self.nfbSlots=slots;self.nfbDeckOn=YES;NFBMiniBlockSwipe104(YES);
-    self.nfbCreated99=[NSHashTable weakObjectsHashTable];self.nfbMiniGeometry=[NSMapTable weakToStrongObjectsMapTable];
-    self.nfbDeck=[NFBMiniHit102 new];self.nfbDeck.backgroundColor=UIColor.clearColor;
-    [self.window.rootViewController.view addSubview:self.nfbDeck];
-    __weak typeof(self) weakSelf=self;
-    self.nfbMiniTimer=[NSTimer scheduledTimerWithTimeInterval:.2 repeats:YES block:^(NSTimer *timer){
-        if (!weakSelf) { [timer invalidate];return; }
-        @try { [weakSelf nfbMiniTick99]; } @catch (NSException *exception) { NFBErrorLog(@"mini99: %@",exception.name);[weakSelf nfbStopDeck]; }
-    }];
-    NFBDebugLog(@"mini101: start main=%@ slots=%@",main,slots);
-}
-- (BOOL)nfbStage107:(NFBOpenWindowObservation *)obs lower:(UIView *)main now:(CFTimeInterval)now {
-    NSString *app=self.nfbFront107;
-    if (!app) return NO;
-    UIWindowScene *scene=self.window.windowScene;
-    UIView *mini=NFBMiniFind99(obs.miniWindows,app,scene);
-    UIView *open=NFBMiniFind99(obs.windows,app,scene);
-    NSString *other=NFBMiniID99(obs.portrait);
-    if (self.nfbEpoch107!=NFBSplitCoordinator.shared.operationEpoch ||
-        (other.length && ![other isEqual:self.nfbMain] && ![other isEqual:app])) {
-        self.nfbFront107=nil;NFBDebugLog(@"mini107: cancelled focus=%@",other);return NO;
-    }
-    if (mini && main) {
-        if (self.nfbSent107 && ![self.nfbExisting100 containsObject:mini]) [self.nfbCreated99 addObject:mini];
-        self.nfbSlots=NFBPlace101(self.nfbSlots,nil,app);[self.nfbAge101 addObject:app];[self nfbSyncSlots106:nil];
-        self.nfbFront107=nil;NFBInvalidateWindowState();[self setNeedsRefresh];
-        NFBDebugLog(@"mini107: parked %@ slot=%@ lower=%@",app,self.nfbPositions106[app],self.nfbMain);return NO;
-    }
-    if (now>=self.nfbUntil107) {
-        self.nfbFront107=nil;NFBDebugLog(@"mini107: timeout %@ main=%d",app,main!=nil);
-        if (open || !main) [self nfbStopDeck];
-        [self showOpenNotice:@"Open 未确认全屏应用收纳，请检查窗口数量限制"];return YES;
-    }
-    if (!self.nfbSent107) {
-        NFBInvalidateWindowState();NFBWindowState *fresh=NFBCurrentWindowState();
-        if (!main || open || fresh.home || ![fresh.frontApp isEqual:app] || NFBKeyboardVisible()) { self.nfbFront107=nil;return NO; }
-        self.nfbSent107=YES;BOOL ok=NFBSplitTrollFrontmostApp();
-        NFBDebugLog(@"mini107: split %@ accepted=%d",app,ok);
-        if (!ok) { self.nfbFront107=nil;[self showOpenNotice:@"Open 未接受全屏转小窗"]; }
-        self.nfbMiniNext=now+.35;return YES;
-    }
-    if (open && !self.nfbShrink107 && open!=main && open.bounds.size.width>80 && open.bounds.size.height>100) {
-        self.nfbShrink107=NFBMiniChange99(open,YES);
-        NFBDebugLog(@"mini107: shrink %@ submitted=%d",app,self.nfbShrink107);
-        self.nfbMiniNext=now+.25;return YES;
-    }
-    if (mini && !main && !self.nfbRecover107) {
-        UIView *previous=NFBMiniFind99(obs.miniWindows,self.nfbMain,scene);
-        if (previous) { self.nfbRecover107=YES;NFBMiniChange99(previous,NO); }
-    }
-    return YES;
-}
-- (void)nfbMiniTick99 {
-    if (!self.nfbDeckOn) return;
-    if (!self.enabled || [self isLocked] || NFBSplitCoordinator.shared.movieActive || NFBDesktopSplitActive()) { [self nfbStopDeck];return; }
-    CFTimeInterval now=CACurrentMediaTime();if (now<self.nfbMiniNext) return;
-    NFBOpenWindowObservation *obs=NFBCaptureOpenWindows();UIWindowScene *scene=self.window.windowScene;
-    UIView *main=NFBMiniFind99(obs.windows,self.nfbMain,scene);
-    if (!scene || obs.landscapeWindows.count) { [self nfbStopDeck];return; }
-    if (!obs.classAvailable || !obs.sceneAvailable) return;
-    if ([self nfbStage107:obs lower:main now:now]) return;
-    if ([self nfbDragBusy106:obs scene:scene now:now]) return;
-    UIView *actual=obs.portrait;
-    NSString *focus=NFBMiniID99(actual);
-    if (actual.window.windowScene!=scene || NFBCheckedBool(actual,@"isTransitioningFromMiniMode",YES) || NFBCheckedBool(actual,@"miniWindowModeEnabled",YES)) focus=nil;
-    UIView *oldMini=NFBMiniFind99(obs.miniWindows,self.nfbMain,scene);
-    if (focus.length && ![focus isEqual:self.nfbMain] &&
-        (!self.nfbWanted || [focus isEqual:self.nfbWanted] || now>=self.nfbDeckDeadline)) {
-        if (self.nfbCandidate100!=actual) { self.nfbCandidate100=actual;self.nfbSince100=now;return; }
-        BOOL pair=self.nfbWanted && oldMini && [self.nfbSlots containsObject:focus] &&
-            [self.nfbWanted isEqual:focus] && [focus isEqual:NFBTrollVisibleApp()] && self.nfbMotionStart105>0;
-        if (!NFBMiniReady105(now-self.nfbSince100,pair,now-self.nfbMotionStart105)) return;
-        if (main && main!=actual && !self.nfbShrunk100) {
-            self.nfbShrunk100=YES;
-            if (([self.nfbSlots containsObject:focus] || [self nfbTrim101:obs]) && NFBMiniChange99(main,YES)) { self.nfbMiniNext=now+.4;return; }
-        }
-        if (self.nfbWanted && self.nfbMain.length && !oldMini && now<self.nfbDeckDeadline) return;
-        if (oldMini && self.nfbSlots.count==3 && ![self.nfbSlots containsObject:focus] && ![self nfbTrim101:obs]) oldMini=nil;
-        [self.nfbAge101 removeObject:focus];
-        if (oldMini) { [self.nfbCreated99 addObject:oldMini];[self.nfbAge101 addObject:self.nfbMain]; }
-        self.nfbSlots=NFBPlace101(self.nfbSlots,focus,oldMini?self.nfbMain:nil);
-        [self nfbSyncSlots106:focus];
-        [self.nfbMiniGeometry removeObjectForKey:actual];self.nfbMain=focus;main=actual;
-        self.nfbWanted=nil;self.nfbDeckDeadline=0;self.nfbShrunk100=NO;self.nfbCandidate100=nil;
-        NFBInvalidateWindowState();NFBRearmMiniPlacement100(actual,focus);[self setNeedsRefresh];
-        CFTimeInterval elapsed=self.nfbMotionStart105>0?now-self.nfbMotionStart105:0;
-        NFBDebugLog(@"mini105: commit %@ count=%lu pair=%d motion=%d ms=%.0f",focus,(unsigned long)self.nfbSlots.count,pair,self.nfbMotion105!=nil,elapsed*1000);
-        if (self.nfbMotion105) { self.nfbUp108=oldMini;self.nfbDown108=actual; }
-        self.nfbMotionStart105=0;
-    } else self.nfbCandidate100=nil;
-    if (self.nfbWanted) {
-        if (now<self.nfbDeckDeadline) return;
-        if (!main && oldMini) NFBMiniChange99(oldMini,NO);
-        self.nfbWanted=nil;self.nfbShrunk100=NO;self.nfbDeckDeadline=0;self.nfbMiniNext=now+.4;
-        [self showOpenNotice:@"未确认切换，已尝试恢复原窗口"];return;
-    }
-    if (!main && self.nfbMain.length) {
-        if (!self.nfbDeckMiss) self.nfbDeckMiss=now;
-        if (now-self.nfbDeckMiss<1.6) return;
-        self.nfbMain=nil;
-    }
-    self.nfbDeckMiss=0;
-    UIView *anchor=main;
-    for (NSString *app in self.nfbSlots) if (!anchor) anchor=NFBMiniFind99(obs.miniWindows,app,scene);
-    if (!anchor) { [self nfbStopDeck];return; }
-    [self nfbBlack101:anchor];
-    if (self.nfbExit101.hidden!=(main!=nil)) self.nfbExit101.hidden=main!=nil;
-    if (!main) {
-        CGRect exitFrame=CGRectMake(self.window.bounds.size.width/2-22,self.nfbBottom100+18,44,44);
-        if (!CGRectEqualToRect(self.nfbExit101.frame,exitFrame)) self.nfbExit101.frame=exitFrame;
-    }
-    if (NFBKeyboardVisible() || !self.nfbSlots.count) { self.nfbDeck.hidden=YES;return; }
-    UIView *root=self.window.rootViewController.view;
-    CGFloat safe=MAX(root.safeAreaInsets.top,self.window.safeAreaInsets.top);
-    CGFloat top=NFBMiniTop104(safe,root.bounds.size.width,root.bounds.size.height,self.window.screen.scale);
-    CGFloat screen=CGRectGetWidth(root.bounds);
-    if (screen<150 || screen>=CGRectGetHeight(root.bounds) || top<=0) { self.nfbDeck.hidden=YES;return; }
-    if (main) self.nfbBottom100=CGRectGetMinY([main convertRect:main.bounds toView:root])-5;
-    if (!CGRectEqualToRect(self.nfbDeck.frame,root.bounds)) self.nfbDeck.frame=root.bounds;
-    self.nfbDeck.hidden=NO;
-    for (UIView *tile in self.nfbDeck.subviews) if (tile.tag>=9901+(NSInteger)self.nfbSlots.count) [tile removeFromSuperview];
-    for (NSUInteger index106=0;index106<self.nfbSlots.count;index106++) {
-        NSString *app=self.nfbSlots[index106];NSUInteger i=self.nfbPositions106[app].unsignedIntegerValue;UIView *v=NFBMiniFind99(obs.miniWindows,app,scene);
-        UIButton *button=(UIButton *)[self.nfbDeck viewWithTag:9901+index106];
-        if (!v) { button.hidden=YES;continue; }
-        if (!button) {
-            button=[UIButton buttonWithType:UIButtonTypeCustom];button.tag=9901+index106;
-            [button addTarget:self action:@selector(nfbMiniTap99:) forControlEvents:UIControlEventTouchUpInside];[self.nfbDeck addSubview:button];
-        }
-        UIView *overlay=NFBCheckedObject(v,@"miniModeOverlayView");
-        BOOL native106=NFBHooks106 && [overlay isKindOfClass:UIView.class] && overlay.window==v.window && !overlay.hidden && overlay.userInteractionEnabled && overlay.alpha>.01;
-        if (button.hidden!=native106) button.hidden=native106;
-        if (![button.accessibilityIdentifier isEqual:app]) { button.accessibilityIdentifier=app;button.accessibilityLabel=app; }
-        // Work in screen coordinates even if Open's view has a transformed parent.
-        CGRect actual=[v convertRect:v.bounds toView:root];
-        if (!v.superview || CGRectIsEmpty(actual) || !isfinite(actual.size.width) || !isfinite(actual.size.height) ||
-            !isfinite(actual.origin.x) || !isfinite(actual.origin.y) || actual.size.width<10 || actual.size.height<10) { button.hidden=YES;continue; }
-        CGFloat dx=NFBMiniLeft102(screen,actual.size.width,(unsigned)i)-CGRectGetMinX(actual);
-        CGFloat dy=NFBMiniTopDelta102(top,CGRectGetMinY(actual));
-        NSArray *record=[self.nfbMiniGeometry objectForKey:v];
-        if (fabs(dx)>.01 || fabs(dy)>.01) {
-            CGPoint origin=[root convertPoint:CGPointZero toView:v.superview];
-            CGPoint shift=[root convertPoint:CGPointMake(dx,dy) toView:v.superview];
-            CGPoint center=CGPointMake(v.center.x+shift.x-origin.x,v.center.y+shift.y-origin.y);
-            if (!isfinite(center.x) || !isfinite(center.y)) { button.hidden=YES;continue; }
-            NSValue *start=(record && [record[2] pointerValue]==(__bridge const void *)v.superview)?record[0]:[NSValue valueWithCGPoint:v.center];
-            [UIView performWithoutAnimation:^{ v.center=center; }];
-            [self.nfbMiniGeometry setObject:@[start,[NSValue valueWithCGPoint:center],[NSValue valueWithPointer:(__bridge const void *)v.superview]] forKey:v];
-            actual=[v convertRect:v.bounds toView:root];
-        }
-        CGRect hit=CGRectIntersection(actual,CGRectMake(i*screen/3,top,screen/3,MAX(0,MIN(CGRectGetHeight(root.bounds),self.nfbBottom100+5)-top)));
-        if (CGRectIsEmpty(hit) || CGRectIsNull(hit)) { button.hidden=YES;continue; }
-        CGFloat pixel=self.window.screen.scale;
-        hit=CGRectMake(round(hit.origin.x*pixel)/pixel,round(hit.origin.y*pixel)/pixel,
-                       round(hit.size.width*pixel)/pixel,round(hit.size.height*pixel)/pixel);
-        CGRect prior105=button.frame;
-        if (fabs(prior105.origin.x-hit.origin.x)>.25 || fabs(prior105.origin.y-hit.origin.y)>.25 ||
-            fabs(prior105.size.width-hit.size.width)>.25 || fabs(prior105.size.height-hit.size.height)>.25) {
-            button.frame=hit;
-            NFBDebugLog(@"mini106: slot=%lu app=%@ drag=%d safe=%.2f top=%.2f native=%@",(unsigned long)i,app,native106,safe,top,NSStringFromCGRect(actual));
-        }
-    }
-}
+- (UIWindow *)nfbOverlayWindow { return self.window; }
+- (BOOL)nfbCanUseMinis { return self.enabled; }
+- (BOOL)nfbIsClosing:(NSString *)app { return [self.closingApps containsObject:app]; }
 - (NFBActionMode)desktopActionMode {
     return NFBActionModeFor(self.splitLayout && self.desktopActionTarget != nil, self.edgeExpanded);
 }
@@ -1622,11 +1039,11 @@ static BOOL NFBMiniChange99(UIView *v,BOOL mini) {
             if (!target || target != self.desktopActionTarget || target != NFBDesktopActionWindow()) { [self refresh]; return; }
             if (![self acceptGestureForKey:@"desktopAction"]) return;
             if (!NFBSplitCoordinator.shared.movieActive && !NFBDesktopSplitActive()) {
-                if (self.nfbDeckOn) [self nfbStopDeck];
+                if (self.miniController.active) [self.miniController nfbStop];
                 else if (NFBKeyboardVisible()) [self showOpenNotice:@"请先收起键盘再开启小窗"];
                 else if (NFBCaptureOpenWindows().landscapeWindows.count) [self showOpenNotice:@"请先退出横屏窗口"];
                 else if (CGRectGetMinY(NFBWindowFrameInView(target,self.window.rootViewController.view)) < MAX(self.window.safeAreaInsets.top,32)+72) [self showOpenNotice:@"请先将下方窗口缩小或下移"];
-                else [self nfbStartMini99:target];
+                else [self.miniController nfbStartWithWindow:target];
                 [self refresh];return;
             }
             if (![NFBSplitCoordinator.shared replaceWindowWithDesktop:target]) [self showOpenNotice:NFBDesktopSplitError()];
@@ -1843,9 +1260,9 @@ static BOOL NFBMiniChange99(UIView *v,BOOL mini) {
                                                      : @"单击或左滑展开；上滑完全收纳，长按清后台";
     } else {
         if (!NFBSplitCoordinator.shared.movieActive && !NFBDesktopSplitActive()) {
-            glyph=[UIImage systemImageNamed:self.nfbDeckOn ? @"rectangle.stack.fill" : @"rectangle.stack"] ?: houseIcon;
-            tint=self.nfbDeckOn ? UIColor.systemBlueColor : UIColor.systemGreenColor;
-            button.accessibilityLabel=self.nfbDeckOn ? @"关闭原生小窗" : @"开启原生小窗";
+            glyph=[UIImage systemImageNamed:self.miniController.active ? @"rectangle.stack.fill" : @"rectangle.stack"] ?: houseIcon;
+            tint=self.miniController.active ? UIColor.systemBlueColor : UIColor.systemGreenColor;
+            button.accessibilityLabel=self.miniController.active ? @"关闭原生小窗" : @"开启原生小窗";
             button.accessibilityHint=@"单击切换小窗，上划旋转，长按控制台";
         } else {
         button.accessibilityLabel = @"显示桌面 / Open 控制台";
@@ -2008,7 +1425,7 @@ static BOOL NFBMiniChange99(UIView *v,BOOL mini) {
     NSString *currentApp = NFBTrollVisibleApp();
     // Orientation can change while app identity and window frame stay the same.
     NSString *switchApp = [self.retracting containsObject:currentApp ?: @""] ? nil : currentApp;
-    NFBObserveSplitSwitch(switchApp, self.enabled && self.closePreviousSplit && !self.nfbDeckOn);
+    NFBObserveSplitSwitch(switchApp, self.enabled && self.closePreviousSplit && !self.miniController.active);
     CGRect frame = [self splitFrameProbe:NULL];
     BOOL sameFrame = CGRectEqualToRect(frame, self.observedSplitFrame) ||
         (CGRectIsNull(frame) && CGRectIsNull(self.observedSplitFrame));
@@ -2085,8 +1502,8 @@ static BOOL NFBMiniChange99(UIView *v,BOOL mini) {
     // comparison can see (this tick's own edgeExpanded is already folded).
     BOOL dirty = collapseDue;
     BOOL locked = [self isLocked];
-    if (locked && self.nfbDeckOn) [self nfbStopDeck];
-    if (self.nfbDeckOn && (self.nfbDeckMiss || self.nfbWanted)) dirty=YES;
+    if (locked && self.miniController.active) [self.miniController nfbStop];
+    if (self.miniController.active && self.miniController.pending) dirty=YES;
     if (locked && !self.lastLocked) [self cancelLockedCleanup];
     self.tickActiveFloating = NFBTrollVisibleApp();
     // Resolve the window state once per tick: the frontmost app, the home screen
@@ -2582,7 +1999,7 @@ static BOOL NFBMiniChange99(UIView *v,BOOL mini) {
     }
     [splitCore reconcile];
     BOOL movieActive=splitCore.movieActive;
-    if (self.nfbDeckOn && (movieActive || !self.enabled || [self isLocked])) [self nfbStopDeck];
+    if (self.miniController.active && (movieActive || !self.enabled || [self isLocked])) [self.miniController nfbStop];
     // A dismissed app (long-press exit or one-click clear) is only marked
     // "dismissed" so its bubble doesn't instantly reappear while the process is
     // still being torn down — iOS keeps a stale switcher card for a killed app,
@@ -2615,8 +2032,8 @@ static BOOL NFBMiniChange99(UIView *v,BOOL mini) {
     }
     NSString *floatingApp = NFBTrollVisibleApp();
     if ([self.retracting containsObject:floatingApp ?: @""]) floatingApp = nil;
-    NFBObserveSplitSwitch(floatingApp, self.closePreviousSplit && !self.nfbDeckOn);
-    if (!self.nfbDeckOn || [floatingApp isEqual:self.nfbMain]) NFBObserveSplitPlacement(floatingApp);
+    NFBObserveSplitSwitch(floatingApp, self.closePreviousSplit && !self.miniController.active);
+    if (!self.miniController.active || [floatingApp isEqual:self.miniController.lowerApp]) NFBObserveSplitPlacement(floatingApp);
     // An attachment fallback is layout-only: do not treat it as an app switch.
     NFBSplitSnapshot *layoutSnapshot=[splitCore captureLayoutInView:self.window.rootViewController.view];
     floatingApp = layoutSnapshot.lowerApp;
@@ -2642,7 +2059,7 @@ static BOOL NFBMiniChange99(UIView *v,BOOL mini) {
     BOOL previousKeyboardUp = self.keyboardUp;
     BOOL keyboardUp = NFBKeyboardVisible();
     self.keyboardUp=keyboardUp;
-    if (self.nfbDeckOn && layoutSnapshot.upperLandscape) [self nfbStopDeck];
+    if (self.miniController.active && layoutSnapshot.upperLandscape) [self.miniController nfbStop];
     BOOL home = NFBCurrentWindowState().home;
     // Outside a split the column has two states: collapsed (only apps with unread
     // notifications) and expanded (everything, auto-collapses after 5s).
@@ -2685,31 +2102,31 @@ static BOOL NFBMiniChange99(UIView *v,BOOL mini) {
     NSArray<NSString *> *recentGroup=switcherGroup;
     // Measure the previous viewport BEFORE the switcher snapshot changes rows.
     UIScrollView *oldHost=self.fixedBackgroundHost;
-    CGFloat oldStep97=oldHost.contentSize.width-5;
-    CGFloat oldOffset97=oldHost.contentOffset.y;
-    BOOL moving96=oldHost.dragging || oldHost.decelerating || oldHost.tracking;
-    NSString *focus96=active.length ? active : nil;
-    BOOL changed96=focus96 && ![self.nfbBackgroundFocus isEqual:focus96];
-    BOOL eligible96=changed96 && [recentGroup containsObject:focus96] && !moving96;
-    NSMutableArray<NSString *> *visible96=[NSMutableArray array];
-    if (eligible96) {
+    CGFloat priorRailStep=oldHost.contentSize.width-5;
+    CGFloat priorRailOffset=oldHost.contentOffset.y;
+    BOOL railMoving=oldHost.dragging || oldHost.decelerating || oldHost.tracking;
+    NSString *railFocus=active.length ? active : nil;
+    BOOL focusChanged=railFocus && ![self.nfbBackgroundFocus isEqual:railFocus];
+    BOOL canPromote=focusChanged && [recentGroup containsObject:railFocus] && !railMoving;
+    NSMutableArray<NSString *> *visibleBackground=[NSMutableArray array];
+    if (canPromote) {
         for (NSString *app in self.nfbBackgroundOrder) {
             UIView *row=self.buttons[app];
             if (!oldHost || row.superview!=oldHost || row.hidden || row.bounds.size.height<=0) continue;
             CGFloat radius=MAX(0,row.bounds.size.height/2-7);
             if (row.center.y-radius>=CGRectGetMinY(oldHost.bounds)-.5 &&
-                row.center.y+radius<=CGRectGetMaxY(oldHost.bounds)+.5) [visible96 addObject:app];
+                row.center.y+radius<=CGRectGetMaxY(oldHost.bounds)+.5) [visibleBackground addObject:app];
         }
     }
-    if (![self.nfbPendingTop isEqual:focus96]) self.nfbPendingTop=nil;
-    if (!focus96) self.nfbBackgroundFocus=nil;
-    if (eligible96) {
-        self.nfbBackgroundFocus=focus96;
-        if (![visible96 containsObject:focus96]) self.nfbPendingTop=focus96;
+    if (![self.nfbPendingTop isEqual:railFocus]) self.nfbPendingTop=nil;
+    if (!railFocus) self.nfbBackgroundFocus=nil;
+    if (canPromote) {
+        self.nfbBackgroundFocus=railFocus;
+        if (![visibleBackground containsObject:railFocus]) self.nfbPendingTop=railFocus;
     }
-    recentGroup=NFBStableBackground96(recentGroup,self.nfbBackgroundOrder,eligible96?focus96:nil,visible96);
+    recentGroup=NFBStableBackground(recentGroup,self.nfbBackgroundOrder,canPromote?railFocus:nil,visibleBackground);
     self.nfbBackgroundOrder=recentGroup;
-    BOOL top96=self.nfbPendingTop.length && [recentGroup.lastObject isEqual:self.nfbPendingTop];
+    BOOL promoteToTop=self.nfbPendingTop.length && [recentGroup.lastObject isEqual:self.nfbPendingTop];
     NSArray<NSString *> *fixedApps=recentGroup;
     NSArray<NSString *> *unreadScrollApps=notified;
     NSArray<NSString *> *railApps=[notified arrayByAddingObjectsFromArray:fixedApps];
@@ -2974,14 +2391,14 @@ static BOOL NFBMiniChange99(UIView *v,BOOL mini) {
     CGRect fixedBackgroundFrame = CGRectZero;
     // Preserve the plan's favorites and split floor; unread and background
     // rows now scroll independently in every mode.
-    CGFloat start97=collapse ? plan.rowsTop : CGRectGetMinY(plan.rail);
-    CGFloat floor97=CGRectGetHeight(bounds)-MAX(safe.bottom,12);
-    if (splitNow) floor97=MIN(floor97,CGRectGetMaxY(splitA)-CGRectGetHeight(splitA)*.05);
-    CGFloat span97=MAX(0,floor97-start97);
-    NFBEdgeSections sections=NFBEdgeSectionLayout(span97,side,step,unreadScrollApps.count,fixedApps.count);
+    CGFloat railStart=collapse ? plan.rowsTop : CGRectGetMinY(plan.rail);
+    CGFloat railFloor=CGRectGetHeight(bounds)-MAX(safe.bottom,12);
+    if (splitNow) railFloor=MIN(railFloor,CGRectGetMaxY(splitA)-CGRectGetHeight(splitA)*.05);
+    CGFloat railSpan=MAX(0,railFloor-railStart);
+    NFBEdgeSections sections=NFBEdgeSectionLayout(railSpan,side,step,unreadScrollApps.count,fixedApps.count);
     height=sections.unreadHeight;
-    railFrame=CGRectMake(railFrame.origin.x,start97,railFrame.size.width,height);
-    fixedBackgroundFrame=CGRectMake(railFrame.origin.x,start97+sections.backgroundOffset,railFrame.size.width,sections.backgroundHeight);
+    railFrame=CGRectMake(railFrame.origin.x,railStart,railFrame.size.width,height);
+    fixedBackgroundFrame=CGRectMake(railFrame.origin.x,railStart+sections.backgroundOffset,railFrame.size.width,sections.backgroundHeight);
     if (!self.fixedBackgroundHost) {
         self.fixedBackgroundMaterial = [[UIVisualEffectView alloc]
             initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemThinMaterial]];
@@ -3026,8 +2443,8 @@ static BOOL NFBMiniChange99(UIView *v,BOOL mini) {
         self.fixedBackgroundHost.scrollEnabled = YES;
         if (!self.fixedBackgroundHost.dragging && !self.fixedBackgroundHost.decelerating && !self.fixedBackgroundHost.tracking) {
             CGFloat maxY=MAX(0,backgroundContent-fixedBackgroundFrame.size.height);
-            CGFloat y=NFBSharedRailOffset97(oldOffset97,oldStep97,step,maxY);
-            if (top96) { NFBSettleRailOffset(self.fixedBackgroundHost,0);self.nfbPendingTop=nil; }
+            CGFloat y=NFBSharedRailOffset(priorRailOffset,priorRailStep,step,maxY);
+            if (promoteToTop) { NFBSettleRailOffset(self.fixedBackgroundHost,0);self.nfbPendingTop=nil; }
             else if (fabs(self.fixedBackgroundHost.contentOffset.y-y)>.01)
                 [self.fixedBackgroundHost setContentOffset:CGPointMake(0,y) animated:NO];
         }
@@ -3806,9 +3223,9 @@ static BOOL NFBMiniChange99(UIView *v,BOOL mini) {
     [self touchColumn];
     if (self.pendingRecord && [self.pendingRecord.appID isEqual:button.appID]) return;
     if (![self acceptGestureForKey:button.appID ?: @"tap"]) return;
-    if (self.nfbDeckOn && ![self isLocked] && !NFBSplitCoordinator.shared.movieActive) {
+    if (self.miniController.active && ![self isLocked] && !NFBSplitCoordinator.shared.movieActive) {
         // Route by app, never consume a message merely because its window opened.
-        [self nfbBegin101:button.appID source109:button];return;
+        [self.miniController nfbOpenApp:button.appID sourceIcon:button.imageView];return;
     }
     if (NFBMovieOwnsDesktopSession()) {
         // A submitted launch is not yet a visible lower pane. Reconcile parks

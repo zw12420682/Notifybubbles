@@ -8,7 +8,7 @@ static inline NSArray<NSString *> *NFBDeckExchange(NSArray<NSString *> *rows,NSS
     return result;
 }
 
-static inline NSArray<NSString *> *NFBMiniRecent99(NSArray<NSString *> *apps,NSString *main,NSSet *closing,NSSet *dismissed) {
+static inline NSArray<NSString *> *NFBRecentMiniCandidates(NSArray<NSString *> *apps,NSString *main,NSSet *closing,NSSet *dismissed) {
     NSMutableOrderedSet *result=[NSMutableOrderedSet orderedSet];
     for (NSString *app in apps.reverseObjectEnumerator) {
         if (!app.length || [app isEqual:main] || [app isEqual:@"com.apple.springboard"] || [closing containsObject:app] || [dismissed containsObject:app]) continue;
@@ -18,24 +18,24 @@ static inline NSArray<NSString *> *NFBMiniRecent99(NSArray<NSString *> *apps,NSS
 }
 
 // Only a real slot may exchange. Non-slot launches must not append a fourth app.
-static inline NSArray<NSString *> *NFBSlots100(NSArray<NSString *> *slots,NSString *next,NSString *oldMini) {
+static inline NSArray<NSString *> *NFBMiniExchangeOrRemove(NSArray<NSString *> *slots,NSString *next,NSString *oldMini) {
     if (!next.length || ![slots containsObject:next]) return slots;
     if (oldMini.length && ![oldMini isEqual:next]) return NFBDeckExchange(slots,oldMini,next);
     NSMutableArray *left=[slots mutableCopy];[left removeObject:next];return left;
 }
 
-static inline NSArray<NSString *> *NFBPlace101(NSArray<NSString *> *slots, NSString *next, NSString *old) {
-    if (next.length && [slots containsObject:next]) return NFBSlots100(slots,next,old);
+static inline NSArray<NSString *> *NFBMiniPlace(NSArray<NSString *> *slots, NSString *next, NSString *old) {
+    if (next.length && [slots containsObject:next]) return NFBMiniExchangeOrRemove(slots,next,old);
     if (old.length && ![old isEqual:next] && ![slots containsObject:old] && slots.count<3) return [slots arrayByAddingObject:old];
     return slots;
 }
 
-static inline NSNumber *NFBFreeSlot106(NSArray<NSNumber *> *used, NSNumber *preferred) {
+static inline NSNumber *NFBMiniFreeSlot(NSArray<NSNumber *> *used, NSNumber *preferred) {
     if (preferred && preferred.unsignedIntegerValue<3 && ![used containsObject:preferred]) return preferred;
     for (NSUInteger i=0;i<3;i++) if (![used containsObject:@(i)]) return @(i);
     return nil;
 }
 
-static inline BOOL NFBFrontEligible107(BOOL home, NSString *front,NSString *lower) {
+static inline BOOL NFBMiniFrontEligible(BOOL home, NSString *front,NSString *lower) {
     return !home && lower.length && front.length && ![front isEqual:lower] && ![front isEqual:@"com.apple.springboard"];
 }

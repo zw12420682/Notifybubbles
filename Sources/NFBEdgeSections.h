@@ -54,7 +54,7 @@ static inline NFBEdgeSections NFBEdgeSectionLayout(double available, double side
 }
 
 // Preserve fractional row position rather than transferring pixels across sizes.
-static inline double NFBSharedRailOffset97(double old,double oldStep,double step,double maximum) {
+static inline double NFBSharedRailOffset(double old,double oldStep,double step,double maximum) {
     if (!isfinite(old) || !isfinite(oldStep) || !isfinite(step) || !isfinite(maximum) ||
         oldStep<=0 || step<=0 || maximum<=0) return 0;
     return fmin(maximum,fmax(0,old/oldStep*step));
