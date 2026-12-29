@@ -1,3 +1,4 @@
+#include "NFBMiniTiming.h"
 #include "NFBMiniAnchor.h"
 #include "NFBDesktopGeometry.h"
 #include "NFBHotspotPolicy.h"
@@ -8,6 +9,15 @@
 #include "NFBDesktopPullPolicy.h"
 #include "NFBMovieHandoff.h"
 int main(void) {
+    assert(NFBMotionDurationMS==220 && NFBMotionFadeMS==55 && NFBMotionDeadlineMS==450);
+    assert(NFBNextMotionSample(224,224)==241);
+    assert(NFBNextMotionSample(224,275)==292);
+    assert(NFBNextMotionSample(428,429)==-1);
+    assert(NFBNextWindowProbe(0,0)==45 && NFBNextWindowProbe(45,45)==95);
+    assert(NFBNextWindowProbe(45,180)==190 && NFBNextWindowProbe(355,420)==-1);
+    int probes=0;
+    for (int t=NFBNextWindowProbe(0,0);t>=0;t=NFBNextWindowProbe(t,t)) { ++probes;assert(probes<=8); }
+    assert(probes==8);
     assert(!NFBHandoff108(0,1,3,0,.26));
     assert(!NFBHandoff108(1,0,3,0,.26));
     assert(!NFBHandoff108(1,1,2,0,.26));

@@ -1,3 +1,4 @@
+#import "NFBMiniTiming.h"
 #import <substrate.h>
 #import <objc/runtime.h>
 #import "NFBMiniAnchor.h"
@@ -413,11 +414,6 @@ static double NFBNumber(NSString *key, double fallback) {
 @property(nonatomic) NSTimeInterval pendingUntil;
 @property(nonatomic) NSUInteger emptyReads;
 @property(nonatomic) CGFloat verticalPosition;
-@property(nonatomic, copy) NSString *lastActiveApp;
-// The fullscreen app the collapsed column keeps as its own row even without a
-// notification; nil unless the column is collapsed, not split and an app really is
-// frontmost. That state dims the whole column and shows the left half of it.
-@property(nonatomic, strong) NSMutableArray<NSString *> *recentUsedApps;
 @property(nonatomic, copy) NSArray *lastLayoutApps;
 @property(nonatomic) BOOL enabled;
 @property(nonatomic) BOOL showHome;
@@ -1200,29 +1196,48 @@ static BOOL NFBMiniChange99(UIView *v,BOOL mini) {
     self.nfbFading108=YES;
     UIView *railUp=[cover viewWithTag:10901],*railPlate=[cover viewWithTag:10902];
     if (railUp && railPlate) {
-        [UIView animateWithDuration:.055 animations:^{railUp.frame=self.nfbB108;railPlate.frame=self.nfbA108;}];
+        [UIView animateWithDuration:NFBMotionFadeMS/1000.0 animations:^{railUp.frame=self.nfbB108;railPlate.frame=self.nfbA108;}];
     }
     NFBDebugLog(@"mini108: handoff %.0fms stable=%lu",age*1000,(unsigned long)self.nfbStable108);
     // Drop only the two temporary mattes while both snapshots remain opaque.
     [UIView performWithoutAnimation:^{
         for (UIView *v in cover.subviews) if (v.tag==10801) [v removeFromSuperview];
     }];
-    [UIView animateWithDuration:.055 delay:0 options:UIViewAnimationOptionCurveEaseOut animations:^{cover.alpha=0;}
+    [UIView animateWithDuration:NFBMotionFadeMS/1000.0 delay:0 options:UIViewAnimationOptionCurveEaseOut animations:^{cover.alpha=0;}
         completion:^(__unused BOOL done){ if (token==self.nfbMotionToken105 && self.nfbMotion105==cover) [self nfbEndMotion105]; }];
 }
-- (void)nfbSchedule109:(UIView *)cover token:(NSUInteger)token {
-        for (int ms=224;ms<435;ms+=17) {
-            dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)ms*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
-                @try { [self nfbCheck108:token]; }
-                @catch (__unused NSException *error) { if (token==self.nfbMotionToken105) [self nfbEndMotion105]; }
-            });
-        }
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,450*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
-            if (token==self.nfbMotionToken105 && self.nfbMotion105==cover) {
-                NFBDebugLog(@"mini108: deadline stable=%lu fading=%d",(unsigned long)self.nfbStable108,self.nfbFading108);
-                [self nfbEndMotion105];
-            }
-        });
+// Schedule only the next check. Skip expired slots on a busy main queue;
+// never enqueue a burst of catch-up callbacks or retain an obsolete snapshot.
+- (void)nfbSampleHandoff:(NSUInteger)token atMS:(int)ms {
+    if (token!=self.nfbMotionToken105 || !self.nfbMotion105 || self.nfbFading108 || ms<0) return;
+    double age=CACurrentMediaTime()-self.nfbStart108;
+    if (!isfinite(age) || age<0 || age>=NFBMotionDeadlineMS/1000.0) return;
+    int64_t wait=(int64_t)(fmax(0,ms/1000.0-age)*NSEC_PER_SEC);
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,wait),dispatch_get_main_queue(),^{
+        if (token!=self.nfbMotionToken105 || self.nfbFading108 || !self.nfbMotion105) return;
+        @try {
+            [self nfbCheck108:token];
+            if (token!=self.nfbMotionToken105 || self.nfbFading108 || !self.nfbMotion105) return;
+            double elapsed=(CACurrentMediaTime()-self.nfbStart108)*1000;
+            if (elapsed>=0 && elapsed<NFBMotionLimitMS)
+                [self nfbSampleHandoff:token atMS:NFBNextMotionSample(ms,(int)elapsed)];
+        } @catch (__unused NSException *error) { if (token==self.nfbMotionToken105) [self nfbEndMotion105]; }
+    });
+}
+- (void)nfbAnimateCover:(UIView *)cover lower:(CGRect)a upper:(CGRect)b changes:(void (^)(void))changes {
+    self.nfbMotion105=cover;self.nfbStart108=CACurrentMediaTime();self.nfbA108=a;self.nfbB108=b;
+    NSUInteger token=self.nfbMotionToken105;
+    [UIView animateWithDuration:NFBMotionDurationMS/1000.0 delay:0
+        options:UIViewAnimationOptionCurveEaseInOut | UIViewAnimationOptionBeginFromCurrentState
+        animations:changes completion:^(__unused BOOL done){
+            if (token==self.nfbMotionToken105 && self.nfbMotion105==cover) self.nfbEnded108=YES;
+        }];
+    [self nfbSampleHandoff:token atMS:NFBMotionFirstMS];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)NFBMotionDeadlineMS*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
+        if (token!=self.nfbMotionToken105 || !self.nfbMotion105) return;
+        NFBDebugLog(@"mini108: deadline stable=%lu fading=%d",(unsigned long)self.nfbStable108,self.nfbFading108);
+        [self nfbEndMotion105];
+    });
 }
 - (void)nfbRail109:(NFBBubble *)source large:(UIView *)large observation:(NFBOpenWindowObservation *)obs {
     if (!large.window || !source.window || !source.imageView.image || self.window.hidden || NFBKeyboardVisible() || UIAccessibilityIsReduceMotionEnabled()) return;
@@ -1251,15 +1266,10 @@ static BOOL NFBMiniChange99(UIView *v,BOOL mini) {
         plate.backgroundColor=[UIColor colorWithWhite:.105 alpha:1];plate.layer.cornerRadius=icon.size.width*.23;
         UIImageView *mark=[[UIImageView alloc] initWithImage:source.imageView.image];mark.frame=plate.bounds;
         mark.layer.cornerRadius=icon.size.width*.23;mark.clipsToBounds=YES;[plate addSubview:mark];[cover addSubview:plate];[root addSubview:cover];
-        self.nfbMotion105=cover;self.nfbStart108=CACurrentMediaTime();self.nfbA108=a;self.nfbB108=b;
-        NSUInteger token=self.nfbMotionToken105;
-        [UIView animateWithDuration:.22 delay:0 options:UIViewAnimationOptionCurveEaseInOut|UIViewAnimationOptionBeginFromCurrentState animations:^{
+        [self nfbAnimateCover:cover lower:a upper:b changes:^{
             up.frame=b;plate.frame=a;plate.layer.cornerRadius=24;
             mark.frame=CGRectMake((a.size.width-56)/2,(a.size.height-56)/2,56,56);mark.layer.cornerRadius=13;
-        } completion:^(__unused BOOL done){
-            if (token==self.nfbMotionToken105 && self.nfbMotion105==cover) self.nfbEnded108=YES;
         }];
-        [self nfbSchedule109:cover token:token];
         NFBDebugLog(@"mini109: rail app=%@ slot=%@",source.appID,slot);
     } @catch (__unused NSException *error) { [self nfbEndMotion105]; }
 }
@@ -1279,27 +1289,28 @@ static BOOL NFBMiniChange99(UIView *v,BOOL mini) {
         }
         up.frame=a;down.frame=b;up.clipsToBounds=YES;down.clipsToBounds=YES;
         [cover addSubview:up];[cover addSubview:down];[root addSubview:cover];
-        self.nfbMotion105=cover;self.nfbStart108=CACurrentMediaTime();self.nfbA108=a;self.nfbB108=b;
-        NSUInteger token=self.nfbMotionToken105;
-        [UIView animateWithDuration:.22 delay:0 options:UIViewAnimationOptionCurveEaseInOut | UIViewAnimationOptionBeginFromCurrentState animations:^{
+        [self nfbAnimateCover:cover lower:a upper:b changes:^{
             up.frame=b;down.frame=a;
-        } completion:^(__unused BOOL done){
-            if (self.nfbMotionToken105==token && self.nfbMotion105==cover) self.nfbEnded108=YES;
         }];
-        [self nfbSchedule109:cover token:token];
     } @catch (__unused NSException *ex) { [self nfbEndMotion105]; }
 }
-- (void)nfbProbe105:(NSString *)app {
-    NSUInteger token=self.nfbMotionToken105;
-    __weak typeof(self) owner=self;
-    for (NSNumber *delay in @[@45,@95,@145,@190,@235,@290,@355,@420]) {
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,delay.longLongValue*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
-            NFBManager *m=owner;
-            if (!m.nfbDeckOn || token!=m.nfbMotionToken105 || ![m.nfbWanted isEqual:app]) return;
-            @try { NFBInvalidateWindowState();[m nfbMiniTick99]; }
-            @catch (NSException *error) { NFBDebugLog(@"mini105: probe %@",error.name);[m nfbEndMotion105]; }
-        });
-    }
+- (void)nfbProbeApp:(NSString *)app token:(NSUInteger)token start:(CFTimeInterval)start afterMS:(int)previous {
+    if (!self.nfbDeckOn || token!=self.nfbMotionToken105 || ![self.nfbWanted isEqual:app]) return;
+    double elapsed=(CACurrentMediaTime()-start)*1000;
+    if (!isfinite(elapsed) || elapsed<0 || elapsed>=420) return;
+    int next=NFBNextWindowProbe(previous,(int)elapsed);
+    if (next<0) return;
+    int64_t wait=(int64_t)((next-elapsed)*NSEC_PER_MSEC);
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,wait),dispatch_get_main_queue(),^{
+        if (!self.nfbDeckOn || token!=self.nfbMotionToken105 || ![self.nfbWanted isEqual:app]) return;
+        @try {
+            NFBInvalidateWindowState();[self nfbMiniTick99];
+            [self nfbProbeApp:app token:token start:start afterMS:next];
+        } @catch (NSException *error) {
+            NFBDebugLog(@"mini105: probe %@",error.name);
+            if (token==self.nfbMotionToken105) [self nfbEndMotion105];
+        }
+    });
 }
 - (void)nfbStopDeck {
     [self nfbEndMotion105];
@@ -1331,7 +1342,8 @@ static BOOL NFBMiniChange99(UIView *v,BOOL mini) {
     if (!black) { black=[UIView new];black.backgroundColor=UIColor.blackColor;black.userInteractionEnabled=NO;black.accessibilityElementsHidden=YES;self.nfbBlack101=black; }
     // Same backing plane as movie mode, below the lowest Open window.
     CGRect rect=host.bounds;
-    black.frame=[parent convertRect:rect fromView:host];
+    CGRect backdrop=[parent convertRect:rect fromView:host];
+    if (!CGRectEqualToRect(black.frame,backdrop)) black.frame=backdrop;
     // If the system status area is transparent, supply black under the
     // original glyphs using the wallpaper layer, never an upper overlay.
     CGFloat safe=MAX(self.window.safeAreaInsets.top,host.safeAreaInsets.top);
@@ -1348,7 +1360,8 @@ static BOOL NFBMiniChange99(UIView *v,BOOL mini) {
             NFBDebugLog(@"mini104: status black height=%.2f",safe);
         }
         rect.size.height=safe;
-        self.nfbStatus104.frame=CGRectIntersection(wall.bounds,[wall convertRect:rect fromWindow:host]);
+        CGRect status=CGRectIntersection(wall.bounds,[wall convertRect:rect fromWindow:host]);
+        if (!CGRectIsEmpty(status) && !CGRectEqualToRect(self.nfbStatus104.frame,status)) self.nfbStatus104.frame=status;
     }
     for (UIView *child in parent.subviews) {
         if (child==black) break;
@@ -1403,7 +1416,7 @@ static BOOL NFBMiniChange99(UIView *v,BOOL mini) {
         BOOL front=!NFBCurrentWindowState().home && [NFBCurrentWindowState().frontApp isEqual:app];
         ok=front?NFBSplitTrollFrontmostApp():NFBOpenTrollApp(app);
     }
-    if (ok) [self nfbProbe105:app];else [self nfbEndMotion105];
+    if (ok) [self nfbProbeApp:app token:self.nfbMotionToken105 start:CACurrentMediaTime() afterMS:0];else [self nfbEndMotion105];
     NFBDebugLog(@"mini105: request %@ -> %@ accepted=%d",self.nfbMain,app,ok);
     if (!ok) {
         if (large && NFBCheckedBool(large,@"miniWindowModeEnabled",NO)) NFBMiniChange99(large,NO);
@@ -1541,8 +1554,11 @@ static BOOL NFBMiniChange99(UIView *v,BOOL mini) {
     for (NSString *app in self.nfbSlots) if (!anchor) anchor=NFBMiniFind99(obs.miniWindows,app,scene);
     if (!anchor) { [self nfbStopDeck];return; }
     [self nfbBlack101:anchor];
-    self.nfbExit101.hidden=main!=nil;
-    self.nfbExit101.frame=CGRectMake(self.window.bounds.size.width/2-22,self.nfbBottom100+18,44,44);
+    if (self.nfbExit101.hidden!=(main!=nil)) self.nfbExit101.hidden=main!=nil;
+    if (!main) {
+        CGRect exitFrame=CGRectMake(self.window.bounds.size.width/2-22,self.nfbBottom100+18,44,44);
+        if (!CGRectEqualToRect(self.nfbExit101.frame,exitFrame)) self.nfbExit101.frame=exitFrame;
+    }
     if (NFBKeyboardVisible() || !self.nfbSlots.count) { self.nfbDeck.hidden=YES;return; }
     UIView *root=self.window.rootViewController.view;
     CGFloat safe=MAX(root.safeAreaInsets.top,self.window.safeAreaInsets.top);
@@ -1563,7 +1579,8 @@ static BOOL NFBMiniChange99(UIView *v,BOOL mini) {
         }
         UIView *overlay=NFBCheckedObject(v,@"miniModeOverlayView");
         BOOL native106=NFBHooks106 && [overlay isKindOfClass:UIView.class] && overlay.window==v.window && !overlay.hidden && overlay.userInteractionEnabled && overlay.alpha>.01;
-        button.hidden=native106;button.accessibilityIdentifier=app;button.accessibilityLabel=app;
+        if (button.hidden!=native106) button.hidden=native106;
+        if (![button.accessibilityIdentifier isEqual:app]) { button.accessibilityIdentifier=app;button.accessibilityLabel=app; }
         // Work in screen coordinates even if Open's view has a transformed parent.
         CGRect actual=[v convertRect:v.bounds toView:root];
         if (!v.superview || CGRectIsEmpty(actual) || !isfinite(actual.size.width) || !isfinite(actual.size.height) ||
@@ -2651,15 +2668,7 @@ static BOOL NFBMiniChange99(UIView *v,BOOL mini) {
     // Recency decides membership, never a forced jump of an existing icon.
     if (active.length && ![self.closingApps containsObject:active] && ![self.dismissedSwitcher containsObject:active] && ![apps containsObject:active])
         [apps addObject:active];
-    if (!self.recentUsedApps) self.recentUsedApps = [NSMutableArray array];
-    if (active.length && ![self.lastActiveApp isEqual:active]) {
-        [self.recentUsedApps removeObject:active];
-        [self.recentUsedApps insertObject:active atIndex:0];
-    }
-    self.lastActiveApp = active;
-    if (floatingApp.length) NFBInspectTrollEdges();
-    NSMutableOrderedSet *history = [NSMutableOrderedSet orderedSetWithArray:self.recentUsedApps];
-    [history addObjectsFromArray:self.lastSwitcher ?: @[]];
+    if (floatingApp.length && NFBDebugLoggingEnabled()) NFBInspectTrollEdges();
     // Apps that actually have queued notifications.
     NSMutableArray<NSString *> *notified = [NSMutableArray array];
     for (NSString *app in apps)
@@ -2993,7 +3002,7 @@ static BOOL NFBMiniChange99(UIView *v,BOOL mini) {
         [root addSubview:self.fixedBackgroundMaterial];
         [root addSubview:self.fixedBackgroundHost];
     }
-    self.backgroundUnfoldSwipe.enabled=collapse;
+    if (self.backgroundUnfoldSwipe.enabled!=collapse) self.backgroundUnfoldSwipe.enabled=collapse;
     BOOL fixedVisible = fixedApps.count>0 && fixedBackgroundFrame.size.height>0;
     self.fixedBackgroundHost.hidden = !fixedVisible;
     self.fixedBackgroundMaterial.hidden = !fixedVisible;

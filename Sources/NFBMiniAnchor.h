@@ -17,13 +17,3 @@ static inline double NFBMovieTop103(double safe,double width,double height,doubl
 static inline double NFBMiniTop104(double safe,double width,double height,double scale) {
     return fmax(0,NFBMovieTop103(safe,width,height,scale)-2.0);
 }
-
-static inline int NFBMiniReady105(double stable, int pair, double elapsed) {
-    return isfinite(stable) && (pair ? (stable>=.09 && elapsed>=.18) : stable>=.16);
-}
-
-// 0: wait, 1: hand off once, 2: abort on deadline.
-static inline int NFBHandoff108(int ended,int committed,int stable,int fading,double age) {
-    if (!isfinite(age) || age>=.45) return 2;
-    return ended && committed && stable>=3 && !fading && age>=.25;
-}

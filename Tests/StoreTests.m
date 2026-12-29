@@ -271,6 +271,8 @@ int main(void) {
             NSMutableArray *sys96=[sixApps mutableCopy];[sys96 removeObject:item];[sys96 addObject:item];
             Check([NFBStableBackground96(sys96,sixApps,item,visible96) isEqual:sixApps],@"visible slot stays fixed after system reorder");
         }
+        Check(NFBStableBackground96(sixApps,sixApps,nil,@[])==sixApps,@"reuse unchanged background order");
+        Check(NFBStableBackground96(sixApps.reverseObjectEnumerator.allObjects,sixApps,@"c",visible96)==sixApps,@"ignore reordered system history for visible icon");
         NSArray *promoted96=NFBStableBackground96(sixApps,sixApps,@"a",visible96);
         Check([promoted96 isEqual:@[@"b",@"c",@"d",@"e",@"f",@"a"]],@"offscreen app becomes first");
         Check([NFBStableBackground96(sixApps,promoted96,nil,@[]) isEqual:promoted96],@"late system refresh cannot undo order");

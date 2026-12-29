@@ -32,13 +32,16 @@ static inline void NFBInspectTrollEdges(void) {
     if (!seen) seen = [NSHashTable weakObjectsHashTable];
     id window = NFBEdgeObject(NSClassFromString(@"TOJBBarGestureBridge"), @"currentVisibleFloatingWindow");
     if (!window || [seen containsObject:window]) return;
+    // Open exposes overlapping region arrays. Inspect each unique region once.
+    NSHashTable *regions=[NSHashTable hashTableWithOptions:NSPointerFunctionsObjectPointerPersonality];
     BOOL found = NO;
     for (NSString *name in @[@"leftTouchRegion", @"rightTouchRegion", @"bottomTouchRegion", @"topLikeTouchRegions", @"bottomLikeTouchRegions", @"allEdgeTouchRegions"]) {
         id value = NFBEdgeObject(window, name);
         NSArray *views = [value isKindOfClass:UIView.class] ? @[value] :
             ([value isKindOfClass:NSArray.class] ? value : ([value isKindOfClass:NSSet.class] ? [value allObjects] : @[]));
         for (id view in views) if ([view isKindOfClass:UIView.class]) {
-            found = YES; NFBInspectEdgeView(view, name, 0);
+            if ([regions containsObject:view]) continue;
+            [regions addObject:view];found = YES; NFBInspectEdgeView(view, name, 0);
         }
     }
     if (found) [seen addObject:window];

@@ -82,11 +82,15 @@ static inline NSArray<NSString *> *NFBVisibleEdgeAppsExcludingFullscreen(NSArray
 static inline NSArray<NSString *> *NFBStableBackground96(NSArray<NSString *> *live,
         NSArray<NSString *> *prior, NSString *focus, NSArray<NSString *> *visible) {
     if (!live.count) return @[];
+    // Prior is the immutable, already deduplicated order from the previous pass.
+    BOOL promote=focus.length && ![visible containsObject:focus] && [live containsObject:focus];
+    if (!promote && [prior isEqualToArray:live]) return prior;
     NSSet *allowed=[NSSet setWithArray:live];
+    if (!promote && prior.count==allowed.count && [allowed isEqualToSet:[NSSet setWithArray:prior]]) return prior;
     NSMutableOrderedSet *rows=[NSMutableOrderedSet orderedSetWithArray:prior ?: @[]];
     [rows intersectSet:allowed];
     [rows addObjectsFromArray:live];
-    if (focus.length && [allowed containsObject:focus] && ![visible containsObject:focus]) {
+    if (promote) {
         // Keep the previously visible neighbours behind the promoted app,
         // including when the user has scrolled away from the first page.
         for (NSString *app in visible) if ([allowed containsObject:app]) {
