@@ -1,3 +1,4 @@
+#import "NFBMovieTrace.h"
 #import "NFBDesktopHost.h"
 #import "NFBDesktopPullPolicy.h"
 #ifndef NFB_DESKTOP_SIM_TEST
@@ -707,13 +708,29 @@ static UIView *(*originalMovieHostHit)(id, SEL, CGPoint, UIEvent *);
 static UIView *NFBMovieHostHit(id object, SEL selector, CGPoint point, UIEvent *event) {
     if (session && !session.restoring && [NFBMovieHostLease() ownsHost:object session:session.identifier]) {
         @try {
-            return [NFBMovieHostLease() nativeHitInHost:object point:point event:event session:session.identifier];
+            UIView *result=[NFBMovieHostLease() nativeHitInHost:object point:point event:event session:session.identifier];
+            NFBTraceMovieHit(object,point,event,result,NFBTraceLeased);
+            return result;
         } @catch (NSException *error) {
             NFBErrorLog(@"movie-touch: host hit exception %@", error);
             return nil;
         }
     }
-    return originalMovieHostHit(object, selector, point, event);
+    UIView *result=originalMovieHostHit(object, selector, point, event);
+    NFBTraceMovieHit(object,point,event,result,NFBTraceNative);
+    return result;
+}
+void NFBTraceEnsureHost(UIWindow *host) {
+    if (!host || movieHostHitClass || !NSThread.isMainThread) return;
+    Class cls=object_getClass(host);
+    if (cls==UIWindow.class || ![host isKindOfClass:UIWindow.class]) return;
+        if (!movieHostHitClass) {
+            Method method=class_getInstanceMethod(cls,@selector(hitTest:withEvent:));
+            Method base=class_getInstanceMethod(UIWindow.class,@selector(hitTest:withEvent:));
+            if (!method || strcmp(method_getTypeEncoding(method),method_getTypeEncoding(base))) return;
+            MSHookMessageEx(cls,@selector(hitTest:withEvent:),(IMP)NFBMovieHostHit,(IMP *)&originalMovieHostHit);
+            movieHostHitClass=cls;
+        }
 }
 #endif
 void NFBUpdateMovieDesktopTouchHosts(NSArray<UIWindow *> *hosts) {
@@ -726,13 +743,7 @@ void NFBUpdateMovieDesktopTouchHosts(NSArray<UIWindow *> *hosts) {
         if (host==session.window) continue;
 #ifndef NFB_DESKTOP_SIM_TEST
         Class cls=object_getClass(host);
-        if (!movieHostHitClass) {
-            Method method=class_getInstanceMethod(cls,@selector(hitTest:withEvent:));
-            Method base=class_getInstanceMethod(UIWindow.class,@selector(hitTest:withEvent:));
-            if (!method || strcmp(method_getTypeEncoding(method),method_getTypeEncoding(base))) continue;
-            MSHookMessageEx(cls,@selector(hitTest:withEvent:),(IMP)NFBMovieHostHit,(IMP *)&originalMovieHostHit);
-            movieHostHitClass=cls;
-        }
+        NFBTraceEnsureHost(host);
         if (cls!=movieHostHitClass || !originalMovieHostHit) continue;
 #endif
         [eligible addObject:host];
@@ -903,7 +914,7 @@ static UIView *NFBDesktopNativeHitTest(id object, SEL selector, CGPoint point, U
     BOOL handled = NO;
     @try {
         UIView *hit = NFBDesktopSplitHitTest(object, point, event, &handled);
-        if (handled) return hit;
+        if (handled) { NFBTraceMovieHit(object,point,event,hit,NFBTraceDesktop);return hit; }
     } @catch (NSException *error) {
         NFBErrorLog(@"desktop hit test failed: %@", error);
     }

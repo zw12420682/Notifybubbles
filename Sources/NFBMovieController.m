@@ -1,3 +1,4 @@
+#import "NFBMovieTrace.h"
 #import "NFBMovieInternal.h"
 #import "NFBDesktopHost.h"
 #import "NFBDebugLog.h"
@@ -131,6 +132,7 @@ BOOL NFBApplyMovieObservation(BOOL enabled, NFBOpenWindowObservation *observatio
     NSMutableArray<UIView *> *touchRoots=[uppers mutableCopy];
     for (UIView *mini in minis) if ([touchHosts containsObject:mini.window]) [touchRoots addObject:mini];
     NFBPublishMovieTouchWindows(touchRoots, NFBDesktopSessionIdentifier());
+    NFBTraceMovieState(uppers);
     NFBMovieReleaseUnused(active);
     NFBMoviePruneBlack(parents);
     return NFBMovieState()->active && active.count > 0;

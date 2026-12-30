@@ -1,3 +1,4 @@
+#import "NFBMovieTrace.h"
 #import "NFBMiniController.h"
 #import <objc/runtime.h>
 #import "NFBLayoutLogGate.h"
@@ -105,7 +106,8 @@ static double NFBNumber(NSString *key, double fallback) {
 - (BOOL)_canShowWhileLocked { return YES; }
 - (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
     UIView *hit = [super hitTest:point withEvent:event];
-    if (hit == self || hit == self.rootViewController.view) return nil;
+    if (hit == self || hit == self.rootViewController.view) hit=nil;
+    NFBTraceMovieHit(self,point,event,hit,NFBTraceOverlay);
     return hit;
 }
 @end
