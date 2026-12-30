@@ -106,8 +106,8 @@ static double NFBNumber(NSString *key, double fallback) {
 - (BOOL)_canShowWhileLocked { return YES; }
 - (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
     UIView *hit = [super hitTest:point withEvent:event];
-    if (hit == self || hit == self.rootViewController.view) hit=nil;
-    NFBTraceMovieHit(self,point,event,hit,NFBTraceOverlay);
+    NFBTraceMovieHit(self,point,event,(hit == self || hit == self.rootViewController.view) ? nil : hit,NFBTraceOverlay);
+    if (hit == self || hit == self.rootViewController.view) return nil;
     return hit;
 }
 @end
