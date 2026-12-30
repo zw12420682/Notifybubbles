@@ -1,3 +1,4 @@
+#import "NFBMiniEdgeGuard.h"
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 #import "NFBHomeSwipeClose.h"
@@ -107,7 +108,24 @@ static void NFBTestPhase(SBFluidSwitcherGestureManager *m, NFBHomeSwipeTestPan *
         default:[m grabberTongueCanceledPulling:t withDistance:100 andVelocity:700 andGesture:pan];break;
     }
 }
+@interface NFBEdgeFixture : UIView
+@property(nonatomic,strong) NSArray *allEdgeTouchRegions,*cornerResizeTouchRegions;
+@property(nonatomic) BOOL miniWindowModeEnabled,isClosingWithKeepAliveAnimation;
+@end
+@implementation NFBEdgeFixture @end
 static void NFBRunHomeSwipeTests(UIWindow *host) {
+    NFBEdgeFixture *lower=[NFBEdgeFixture new];[host.rootViewController.view addSubview:lower];
+    UIView *edge=[UIView new],*corner=[UIView new],*off=[UIView new],*content=[UIView new],*foreign=[UIView new];
+    for (UIView *v in @[edge,corner,off,content]) [lower addSubview:v];
+    [host.rootViewController.view addSubview:foreign];off.userInteractionEnabled=NO;
+    lower.allEdgeTouchRegions=@[edge,off,foreign];lower.cornerResizeTouchRegions=@[corner,edge];
+    NFBMiniEdgeGuard *guard=[NFBMiniEdgeGuard new];[guard protect:lower];[guard protect:lower];
+    NFBCheck(!edge.userInteractionEnabled && !corner.userInteractionEnabled && content.userInteractionEnabled && foreign.userInteractionEnabled,@"only lower edges blocked");
+    lower.miniWindowModeEnabled=YES;[guard protect:lower];
+    NFBCheck(edge.userInteractionEnabled && corner.userInteractionEnabled && !off.userInteractionEnabled,@"restore only owned changes");
+    lower.miniWindowModeEnabled=NO;[guard protect:lower];[guard restore];
+    NFBCheck(edge.userInteractionEnabled && corner.userInteractionEnabled && !off.userInteractionEnabled,@"exit restores lower controls");
+    [foreign removeFromSuperview];[lower removeFromSuperview];
     NFBInstallHomeSwipeClose(); NFBCheck(hookCount==4,@"install complete quartet");
     NFBInstallHomeSwipeClose(); NFBCheck(hookCount==4,@"idempotent install");
     NFBConfigureHomeSwipeClose(YES);

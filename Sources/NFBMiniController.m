@@ -1,3 +1,4 @@
+#import "NFBMiniEdgeGuard.h"
 #import "NFBMiniPolicy.h"
 #import "NFBMiniController.h"
 #import "NFBMiniTiming.h"
@@ -26,6 +27,11 @@
 static __weak NFBMiniController *NFBActiveMiniController;
 @interface NFBMiniController ()
 @property(nonatomic,weak) id<NFBMiniHost> host;
+@property(nonatomic,strong) NFBMiniEdgeGuard *edgeGuard;
+@property(nonatomic,weak) UIView *lowerIdentity,*lowerParent;
+@property(nonatomic,weak) UIWindow *lowerHost;
+@property(nonatomic) BOOL lossAttempted,lowerClosing;
+@property(nonatomic) NSUInteger lossEpoch;
 @property(nonatomic,copy) NSString *evictedApp;
 @property(nonatomic,strong) NSNumber *evictedPosition;
 @property(nonatomic,weak) UIView *rollbackLower;
@@ -321,7 +327,45 @@ static BOOL NFBSetMiniMode(UIView *v,BOOL mini) {
         }
     });
 }
+- (void)nfbBindLower:(UIView *)view {
+    if (!view || ![NFBMiniBundle(view) isEqual:self.lowerApp]) return;
+    if (self.lowerIdentity!=view) {
+        self.lowerIdentity=view;self.lossAttempted=NO;self.lowerClosing=NO;
+        NFBDebugLog(@"mini116: bind app=%@ root=%p host=%p",self.lowerApp,view,view.window);
+    }
+    self.lowerParent=view.superview;self.lowerHost=view.window;
+    [self.edgeGuard protect:view];
+}
+- (BOOL)nfbHoldLoss:(NFBOpenWindowObservation *)obs now:(CFTimeInterval)now {
+    UIView *v=self.lowerIdentity;
+    BOOL closing=v && NFBCheckedBool(v,@"isClosingWithKeepAliveAnimation",YES);
+    BOOL mini=v && NFBCheckedBool(v,@"miniWindowModeEnabled",NO);
+    BOOL same=v && v.superview && v.superview==self.lowerParent && v.window && v.window==self.lowerHost &&
+        v.window.windowScene==self.host.nfbOverlayWindow.windowScene && [NFBMiniBundle(v) isEqual:self.lowerApp];
+    if (closing) self.lowerClosing=YES;
+    if (!self.nfbDeckMiss) {
+        self.nfbDeckMiss=now;self.lossEpoch=NFBSplitCoordinator.shared.operationEpoch;
+        [self.edgeGuard restore];
+        NFBDebugLog(@"mini116: lost app=%@ root=%p host=%p parent=%p same=%d hidden=%d alpha=%.2f mini=%d closing=%d frame=%@",self.lowerApp,v,v.window,v.superview,same,v.hidden,v.alpha,mini,closing,NSStringFromCGRect(v.frame));
+    }
+    CFTimeInterval elapsed=now-self.nfbDeckMiss;
+    BOOL safe=same && mini && [obs.miniWindows containsObject:v] && !obs.portrait && !self.lowerClosing &&
+        ![self.nfbSlots containsObject:self.lowerApp] && ![self.host nfbIsClosing:self.lowerApp] &&
+        !NFBKeyboardVisible() && !self.nfbDragging && !self.nfbEntryApp && !self.rollbackPhase &&
+        !self.nfbWanted && self.lossEpoch==NFBSplitCoordinator.shared.operationEpoch &&
+        !NFBCheckedBool(v,@"isTransitioningFromMiniMode",YES) &&
+        ![NFBCurrentWindowState().frontApp isEqual:self.lowerApp] && !NFBCheckedObject(v,@"activePanRegion");
+    if (NFBMiniShouldRecover(elapsed,safe,self.lossAttempted)) {
+        self.lossAttempted=YES;
+        BOOL sent=NFBSetMiniMode(v,NO);
+        NFBDebugLog(@"mini116: restore existing app=%@ root=%p accepted=%d",self.lowerApp,v,sent);
+    }
+    if (elapsed<1.6 || (self.lossAttempted && elapsed<2.4)) return YES;
+    NFBDebugLog(@"mini116: vacant app=%@ root=%p same=%d mini=%d closing=%d hidden=%d alpha=%.2f frame=%@",self.lowerApp,v,same,mini,self.lowerClosing,v.hidden,v.alpha,NSStringFromCGRect(v.frame));
+    self.lowerIdentity=nil;self.lowerApp=nil;return NO;
+}
 - (void)nfbStop {
+    [self.edgeGuard restore];self.edgeGuard=nil;self.lowerIdentity=nil;self.lowerHost=nil;self.lowerParent=nil;
     [self nfbForgetEviction];
     [self nfbEndMotion];
     [self.nfbBackdrop removeFromSuperview];self.nfbBackdrop=nil;
@@ -487,6 +531,7 @@ static BOOL NFBSetMiniMode(UIView *v,BOOL mini) {
     if (slot && large && small) [self nfbAnimatePair:large mini:small];
     else if (!slot && source) [self nfbAnimateRail:source large:large observation:obs];
     self.nfbCandidate=nil;self.nfbDeck.hidden=YES;self.nfbMiniNext=CACurrentMediaTime()+.035;
+    [self.edgeGuard restore];
     BOOL ok=!large || NFBSetMiniMode(large,YES);
     if (ok && small) {
         // No intermediate move to Open's corner before expansion.
@@ -528,6 +573,7 @@ static BOOL NFBSetMiniMode(UIView *v,BOOL mini) {
     for (UIView *existing in NFBCaptureOpenWindows().miniWindows) [self.nfbExisting addObject:existing];
     self.nfbBottom=CGRectGetMinY(NFBWindowFrameInView(target,self.host.nfbOverlayWindow.rootViewController.view))-5;
     self.nfbPositions=[NSMutableDictionary dictionary];NFBInstallMiniGestures(target);
+    self.edgeGuard=[NFBMiniEdgeGuard new];
     self.lowerApp=main;self.nfbSlots=slots;NFBActiveMiniController=self;self.active=YES;NFBSetMiniSwipeBlocked(YES);
     self.nfbCreated=[NSHashTable weakObjectsHashTable];self.nfbMiniGeometry=[NSMapTable weakToStrongObjectsMapTable];
     self.nfbDeck=[NFBMiniHitLayer new];self.nfbDeck.backgroundColor=UIColor.clearColor;
@@ -537,6 +583,7 @@ static BOOL NFBSetMiniMode(UIView *v,BOOL mini) {
         if (!weakSelf) { [timer invalidate];return; }
         @try { [weakSelf nfbTick]; } @catch (NSException *exception) { NFBErrorLog(@"mini: %@",exception.name);[weakSelf nfbStop]; }
     }];
+    [self nfbBindLower:target];
     NFBDebugLog(@"mini: start main=%@ slots=%@",main,slots);
 }
 - (BOOL)nfbStageFront:(NFBOpenWindowObservation *)obs lower:(UIView *)main now:(CFTimeInterval)now {
@@ -596,6 +643,8 @@ static BOOL NFBSetMiniMode(UIView *v,BOOL mini) {
         if (self.rollbackPhase && now>=self.rollbackUntil) [self nfbForgetEviction];
         return;
     }
+    if (main && !self.nfbWanted && !self.nfbCandidate) [self nfbBindLower:main];
+    if (self.nfbWanted && obs.portrait && [NFBMiniBundle(obs.portrait) isEqual:self.nfbWanted]) [self.edgeGuard protect:obs.portrait];
     if ([self nfbRestoreEviction:obs lower:main now:now]) return;
     if ([self nfbStageFront:obs lower:main now:now]) return;
     if ([self nfbDragBusy:obs scene:scene now:now]) return;
@@ -621,6 +670,7 @@ static BOOL NFBSetMiniMode(UIView *v,BOOL mini) {
         self.nfbSlots=NFBMiniPlace(self.nfbSlots,focus,oldMini?self.lowerApp:nil);
         [self nfbSyncSlots:focus];
         [self.nfbMiniGeometry removeObjectForKey:actual];self.lowerApp=focus;main=actual;
+        self.nfbDeckMiss=0;[self nfbBindLower:actual];
         self.nfbWanted=nil;self.nfbDeckDeadline=0;self.nfbPreviousShrunk=NO;self.nfbCandidate=nil;
         NFBInvalidateWindowState();NFBRearmMiniPlacement(actual,focus);[self.host setNeedsRefresh];
         CFTimeInterval elapsed=self.nfbRequestStart>0?now-self.nfbRequestStart:0;
@@ -635,10 +685,10 @@ static BOOL NFBSetMiniMode(UIView *v,BOOL mini) {
         self.nfbWanted=nil;self.nfbPreviousShrunk=NO;self.nfbDeckDeadline=0;self.nfbMiniNext=now+.4;
         [self nfbBeginRollback];[self.host showOpenNotice:@"未确认切换，已尝试恢复原窗口"];return;
     }
-    if (!main && self.lowerApp.length) {
-        if (!self.nfbDeckMiss) self.nfbDeckMiss=now;
-        if (now-self.nfbDeckMiss<1.6) return;
-        self.lowerApp=nil;
+    if (!main && self.lowerApp.length && [self nfbHoldLoss:obs now:now]) return;
+    if (main && self.nfbDeckMiss) {
+        NFBDebugLog(@"mini116: returned app=%@ root=%p elapsed=%.3f",self.lowerApp,main,now-self.nfbDeckMiss);
+        if (self.lossAttempted && self.lowerIdentity==main) NFBRearmMiniPlacement(main,self.lowerApp);
     }
     self.nfbDeckMiss=0;
     UIView *anchor=main;

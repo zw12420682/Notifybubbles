@@ -10,6 +10,11 @@
 #include "NFBDesktopPullPolicy.h"
 #include "NFBMovieHandoff.h"
 int main(void) {
+    assert(!NFBMiniShouldRecover(.1,1,0));
+    assert(NFBMiniShouldRecover(.5,1,0));
+    assert(!NFBMiniShouldRecover(.5,0,0));
+    assert(!NFBMiniShouldRecover(.5,1,1));
+    assert(!NFBMiniShouldRecover(1.6,1,0));
     assert(NFBRecoveryAllowed(1,1,2,0));
     assert(!NFBRecoveryAllowed(1,0,2,0) && !NFBRecoveryAllowed(0,1,2,0));
     assert(!NFBRecoveryAllowed(1,1,3,0) && !NFBRecoveryAllowed(1,1,2,1));
