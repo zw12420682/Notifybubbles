@@ -106,7 +106,9 @@ BOOL NFBApplyMovieObservation(BOOL enabled, NFBOpenWindowObservation *observatio
         return NFBMovieState()->active;
     }
     BOOL nfbEnteringMovie=!NFBMovieState()->active && enabled && landscape && !observation.portrait;
-    NFBMovieState()->active = enabled && landscape;
+    BOOL activeNow=enabled && landscape;
+    if (NFBMovieState()->active!=activeNow) ++NFBMovieState()->generation;
+    NFBMovieState()->active = activeNow;
     if (NFBMovieAdvanceDesktop(enabled,explicitlyClosed,observation,now)) return NFBMovieState()->active;
     NSHashTable *active = [NSHashTable weakObjectsHashTable];
     NSHashTable *parents = [NSHashTable weakObjectsHashTable];

@@ -20,11 +20,16 @@ void NFBMoviePlaceBlack(UIView *parent,CGRect area,NSArray<UIView *> *windows) {
         black.userInteractionEnabled = NO; black.accessibilityElementsHidden = YES;
         [movieBackdrops setObject:black forKey:parent];
     }
-    black.frame = area;
+    if (!CGRectEqualToRect(black.frame,area)) black.frame = area;
     // Insert behind the lowest floating sibling, never above another app.
     UIView *lowest = nil;
     for (UIView *child in parent.subviews) if ([windows containsObject:child]) { lowest = child; break; }
-    if (lowest) [parent insertSubview:black belowSubview:lowest];
+    if (lowest) {
+        NSArray *siblings=parent.subviews;
+        NSUInteger bi=[siblings indexOfObjectIdenticalTo:black], li=[siblings indexOfObjectIdenticalTo:lowest];
+        if (black.superview!=parent || bi==NSNotFound || li==NSNotFound || bi+1!=li)
+            [parent insertSubview:black belowSubview:lowest];
+    }
 }
 void NFBMovieMaskBlack(NSArray<UIWindow *> *touchHosts) {
     // The host is now above the desktop for native touch delivery. Its black
@@ -59,7 +64,7 @@ void NFBMovieMaskBlack(NSArray<UIWindow *> *touchHosts) {
                 mask.cachedHole=hole; mask.cachedBounds=black.bounds; mask.cachedRadius=radius;
                 black.layer.mask = mask; [CATransaction commit];
             }
-        } else black.layer.mask = nil;
+        } else if (black.layer.mask) black.layer.mask = nil;
     }
 }
 void NFBMoviePruneBlack(NSHashTable *parents) {

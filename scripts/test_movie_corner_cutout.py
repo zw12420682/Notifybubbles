@@ -9,7 +9,7 @@ assert 'session.panel.layer.cornerRadius : NAN' in h
 assert 'bezierPathWithRoundedRect:hole cornerRadius:radius' in w
 assert 'bezierPathWithRect:hole]' not in w
 assert 'mask.fillRule = kCAFillRuleEvenOdd' in w
-assert 'else black.layer.mask = nil' in w
+assert 'else if (black.layer.mask) black.layer.mask = nil' in w
 for width,height,radius,scale in [(335.4,595.98,14,1),(335.4,725.84,20,1),(300,500,14,.8),(200,400,0,1)]:
     effective=min(radius*scale,min(width*scale,height*scale)/2)
     assert 0<=effective<=min(width*scale,height*scale)/2

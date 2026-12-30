@@ -137,7 +137,7 @@ void NFBMovieLayoutWindows(NFBOpenWindowObservation *observation,NSArray<UIView 
                 }
                 // Reparent before assigning parent-local coordinates.
                 if (NFBMovieState()->anchor.superview != parent) [parent addSubview:NFBMovieState()->anchor];
-                NFBMovieState()->anchor.frame = lower;
+                if (!CGRectEqualToRect(NFBMovieState()->anchor.frame,lower)) NFBMovieState()->anchor.frame = lower;
             }
             CGFloat standardTop=CGRectGetMinY(lower);
             // Keep the desktop anchor stable. Video fitting alone follows the

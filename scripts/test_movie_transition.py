@@ -3,7 +3,7 @@ s=((Path(__file__).resolve().parents[1]/'Sources/NFBMovieLayout.m').read_text() 
 assert 'kCAFillRuleEvenOdd' in s
 assert 'desktopCutout.bounds toView:black' in s
 assert '[touchHosts containsObject:parent.window]' in s
-assert 'else black.layer.mask = nil' in s
+assert 'else if (black.layer.mask) black.layer.mask = nil' in s
 assert 'black.layer.mask = mask' in s
 assert s.index('NFBMovieMaskBlack(touchHosts);') < s.index('NFBUpdateMovieDesktopTouchHosts(touchHosts)')
 assert 'CGRectGetMinY(lower)-CGRectGetMinY(area)-movieGap<=0' in s

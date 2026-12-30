@@ -67,10 +67,10 @@ static BOOL NFBConfirmOpening(UIView *pane, NSUInteger identifier, CFTimeInterva
     if (!same) {
         NFBOpeningSession=identifier;NFBOpeningOperation=op;NFBOpeningTime=now;
         NFBOpeningLower=pane;NFBOpeningHost=pane.window;NFBOpeningApp=[bundle copy];
-        NSUInteger token=++NFBOpeningToken;
+        NSUInteger token=++NFBOpeningToken, generation=NFBMovieState()->generation;
         NFBDebugLog(@"movie-handoff: candidate session=%lu app=%@",(unsigned long)identifier,bundle);
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW,170*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
-            if (token!=NFBOpeningToken || identifier!=NFBDesktopSessionIdentifier() ||
+            if (generation!=NFBMovieState()->generation || !NFBMovieState()->active || token!=NFBOpeningToken || identifier!=NFBDesktopSessionIdentifier() ||
                 op!=NFBSplitCoordinator.shared.operationEpoch || NFBDesktopSwitcherVisible() || NFBMovieDesktopParked()) return;
             @try { NFBInvalidateWindowState();NFBMovieState()->readAt=0;[NFBSplitCoordinator.shared reconcile]; }
             @catch (NSException *e) { NFBErrorLog(@"movie-handoff: %@",e.name); }
@@ -84,8 +84,9 @@ static void NFBClearLoss(void) {
     if (NFBLossSession) { NFBLossSession=0;++NFBLossToken; }
 }
 static void NFBRevisitLoss(NSUInteger sid,NSUInteger token,int ms) {
+    NSUInteger generation=NFBMovieState()->generation;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)ms*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
-        if (token!=NFBLossToken || sid!=NFBLossSession || sid!=NFBDesktopSessionIdentifier() ||
+        if (generation!=NFBMovieState()->generation || !NFBMovieState()->active || token!=NFBLossToken || sid!=NFBLossSession || sid!=NFBDesktopSessionIdentifier() ||
             !NFBMovieOwnsDesktopSession() || !NFBMovieDesktopParked() || NFBDesktopSwitcherVisible()) return;
         @try { NFBInvalidateWindowState();NFBMovieState()->readAt=0;[NFBSplitCoordinator.shared reconcile]; }
         @catch (NSException *error) { NFBErrorLog(@"movie-loss: %@",error.name); }
@@ -166,9 +167,9 @@ void NFBMovieEnsureDesktop(NFBOpenWindowObservation *observation,NSArray<UIView 
         NFBMovieState()->desktopSession=NFBMovieState()->ownsDesktop ? NFBDesktopSessionIdentifier() : 0;
         if (NFBMovieState()->ownsDesktop) NFBSetMovieDesktopParked(NFBMovieState()->desktopSession, NO);
         if (NFBMovieState()->ownsDesktop && nfbFront.length) {
-            NSUInteger sid=NFBMovieState()->desktopSession, epoch=NFBSplitCoordinator.shared.operationEpoch;
+            NSUInteger sid=NFBMovieState()->desktopSession, epoch=NFBSplitCoordinator.shared.operationEpoch, generation=NFBMovieState()->generation;
             dispatch_async(dispatch_get_main_queue(),^{
-                if (NFBMovieState()->active && NFBMovieState()->ownsDesktop && NFBMovieState()->desktopSession==sid && !NFBMovieState()->portrait && !NFBOpeningSession &&
+                if (generation==NFBMovieState()->generation && NFBMovieState()->active && NFBMovieState()->ownsDesktop && NFBMovieState()->desktopSession==sid && !NFBMovieState()->portrait && !NFBOpeningSession &&
                     epoch==NFBSplitCoordinator.shared.operationEpoch) NFBConvertMovieFront(sid,nfbFront);
             });
         }

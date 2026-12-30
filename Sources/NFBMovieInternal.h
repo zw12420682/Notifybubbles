@@ -7,7 +7,7 @@
 // desktop mutation and notification handling remain separate owners.
 typedef struct {
     BOOL active, ownsDesktop, attempted, recoveryUsed;
-    NSUInteger desktopSession;
+    NSUInteger desktopSession, generation;
     CFTimeInterval readAt;
     UIView *__strong anchor;
     UIView *__weak portrait;

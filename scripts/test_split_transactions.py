@@ -8,7 +8,7 @@ assert h.index('NFBDesktopTestCheckpoint(3)') < h.index('next.mutationPhase=NFBD
 assert 'NFBDesktopTestCheckpoint(1)' in h and 'NFBDesktopTestCheckpoint(2)' in h
 assert '#ifdef NFB_DESKTOP_SIM_TEST' in h
 assert 'NFBSplitRetainMovieWithClosure(&movieObservation' in w
-assert w.index('if (enabled && !landscape && retained)') < w.index('NFBMovieState()->active = enabled && landscape')
+assert w.index('if (enabled && !landscape && retained)') < w.index('NFBMovieState()->active = activeNow')
 fixture=(r/'Tests/DesktopHostTests.m').read_text()
 assert 'fault<=3' in fixture
 assert 'failure rollback returns desktop to original parent' in fixture
