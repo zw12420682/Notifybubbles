@@ -246,3 +246,34 @@ void NFBMovieLogLayout(void) {
             view.window.windowLevel, NSStringFromCGRect(view.frame), view.userInteractionEnabled);
     }
 }
+
+// Read-only: diagnose disabled roots/ancestors and duplicate visible app IDs.
+// Never make Open windows interactive, activate scenes or change audio.
+void NFBMovieTraceInteraction(NFBOpenWindowObservation *observation) {
+    if (!NFBDebugLoggingEnabled() || !NFBMovieState()->active || !observation.classAvailable || !observation.sceneAvailable) return;
+    static NSMapTable<UIView *,NSString *> *reported;
+    static NSUInteger priorGeneration;
+    if (!reported || priorGeneration!=NFBMovieState()->generation) {
+        reported=[NSMapTable weakToStrongObjectsMapTable];priorGeneration=NFBMovieState()->generation;
+    }
+    NSMutableDictionary<NSString *,NSNumber *> *counts=[NSMutableDictionary dictionary];
+    NSMutableArray<UIView *> *all=[NSMutableArray arrayWithArray:observation.windows ?: @[]];
+    [all addObjectsFromArray:observation.miniWindows ?: @[]];
+    for (UIView *view in all) {
+        NSString *app=appOfWindow(view);if (!app.length) continue;
+        counts[app]=@([counts[app] unsignedIntegerValue]+1);
+    }
+    for (UIView *view in observation.landscapeWindows ?: @[]) {
+        if (!view.window) continue;
+        UIView *blocked=nil;NSUInteger depth=0;
+        for (UIView *v=view;v && depth<24;v=v.superview,depth++) {
+            if (v.hidden || v.alpha<.01 || !v.userInteractionEnabled) { blocked=v;break; }
+            if (v==view.window) break;
+        }
+        NSString *app=appOfWindow(view) ?: @"?";
+        NSString *stamp=[NSString stringWithFormat:@"%p|%p|%d|%d|%.2f|%d|%lu",view.window,blocked,view.userInteractionEnabled,view.hidden,view.alpha,view.window.userInteractionEnabled,(unsigned long)[counts[app] unsignedIntegerValue]];
+        if ([stamp isEqual:[reported objectForKey:view]]) continue;
+        [reported setObject:stamp forKey:view];
+        NFBDebugLog(@"movie114: root=%p app=%@ host=%p rootInteraction=%d hidden=%d alpha=%.2f blocker=%@/%p hostInteraction=%d matchingVisible=%lu gen=%lu",view,app,view.window,view.userInteractionEnabled,view.hidden,view.alpha,NSStringFromClass(blocked.class),blocked,view.window.userInteractionEnabled,(unsigned long)[counts[app] unsignedIntegerValue],(unsigned long)NFBMovieState()->generation);
+    }
+}

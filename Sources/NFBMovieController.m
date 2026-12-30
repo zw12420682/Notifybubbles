@@ -113,6 +113,7 @@ BOOL NFBApplyMovieObservation(BOOL enabled, NFBOpenWindowObservation *observatio
     NSHashTable *active = [NSHashTable weakObjectsHashTable];
     NSHashTable *parents = [NSHashTable weakObjectsHashTable];
     NFBMovieLayoutWindows(observation,windows,active,parents);
+    NFBMovieTraceInteraction(observation);
     NFBMovieEnsureDesktop(observation,windows,nfbEnteringMovie,classAvailable,sceneAvailable);
     NSMutableArray<UIWindow *> *touchHosts = [NSMutableArray array];
     if (NFBMovieState()->active && !NFBMovieDesktopParked() && ((NFBMovieState()->ownsDesktop && NFBMovieState()->desktopSession==NFBDesktopSessionIdentifier()) || NFBDesktopIndependentAnchor()) && NFBDesktopSplitActive()) {

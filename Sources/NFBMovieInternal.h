@@ -16,6 +16,7 @@ typedef struct {
 NFBMovieSession *NFBMovieState(void);
 void NFBAuditWindow(UIView *target, NSString *phase, BOOL detail);
 void NFBMoviePrepareLayout(void);
+void NFBMovieTraceInteraction(NFBOpenWindowObservation *observation);
 void NFBMoviePrepareBackdrop(void);
 BOOL NFBMovieAdvanceDesktop(BOOL enabled,BOOL explicitlyClosed,NFBOpenWindowObservation *observation,CFTimeInterval now);
 void NFBMovieEnsureDesktop(NFBOpenWindowObservation *observation,NSArray<UIView *> *windows,BOOL nfbEnteringMovie,BOOL classAvailable,BOOL sceneAvailable);
