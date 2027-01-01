@@ -1,3 +1,4 @@
+#import "NFBVirtualDisplayController.h"
 #import "NFBMovieTrace.h"
 #import "NFBMiniController.h"
 #import <objc/runtime.h>
@@ -506,6 +507,7 @@ static BOOL edgeRailHugging(BOOL halfHidden, BOOL expanded) {
                 [core updateEnabled:weakSelf.enabled locked:[weakSelf isLocked]
                     movie:YES keyboard:keyboardUp];
                 if (keyboardUp) [core scheduleMovieKeyboardChecks];
+                if (NFBDebugLoggingEnabled()) NFBVirtualObserve(NFBCurrentWindowState(),weakSelf.enabled && ![weakSelf isLocked],keyboardUp?@"keyboard-up":@"keyboard-down");
             }
             if (!keyboardUp && wasUp) {
                 // The user's delay lets the system finish retracting the keyboard
@@ -573,6 +575,7 @@ static BOOL edgeRailHugging(BOOL halfHidden, BOOL expanded) {
     CFPreferencesAppSynchronize(NFBDomain);
     self.verticalPosition = NFBPosition(NFBNumber(@"EdgeVerticalPosition", NFBNumber(@"VerticalPosition", 0.7)));
     BOOL nextEnabled = NFBPreference(@"Enabled", YES);
+    NFBVirtualReset();
     if (self.enabled != nextEnabled) { ++self.exitEpoch; ++self.presentationEpoch; }
     if (self.enabled && !nextEnabled) [self cancelLockedCleanup];
     self.enabled = nextEnabled;
@@ -1515,6 +1518,7 @@ static NSString *NFBFrontmostAppID(void) {
     // cached across ticks.
     NFBInvalidateWindowState();
     NFBWindowState *tickWindow = NFBCurrentWindowState();
+    NFBVirtualObserve(tickWindow,self.enabled && !locked,nil);
     NFBConfirmHomeIconReturn(self.enabled && !locked && tickWindow.home && !tickWindow.floatingWindow && !tickWindow.frontApp.length);
     long tickUnread = 0;
     for (NSString *appID in self.store.appIDs) tickUnread += (long)[self.store countForApp:appID];
@@ -2975,6 +2979,8 @@ static NSString *NFBFrontmostAppID(void) {
     NFBDebugLog(@"gesture: tap on floating app %@ -> fullscreen", app);
     // Retract first, then hand off: both animations now start on the same frame
     // instead of the bubble waiting for TrollOpen to finish the transition.
+    if (NFBDebugLoggingEnabled() && [app isEqual:NFBCurrentWindowState().floatingApp])
+        NFBVirtualObserve(NFBCurrentWindowState(),self.enabled && ![self isLocked],@"fullscreen-request");
     [self beginRetracting:app];
     if (![NFBSplitCoordinator.shared fullscreenCurrentWindow])
         [self showOpenNotice:@"TrollOpen 全屏接口不可用，请确认已安装适配的 1.3.7 隐根版并重启桌面"];

@@ -1,3 +1,4 @@
+#import "NFBVirtualRule.h"
 #import "NFBDeckOrder.h"
 #import "NFBBackgroundCleanup.h"
 #import "NFBWindowKind.h"
@@ -262,6 +263,11 @@ int main(void) {
         NSArray *surviving=NFBMiniExchangeOrRemove(@[@"A",@"B",@"C"],@"B",nil);
         Check([NFBMiniFreeSlot(@[@0,@2],@1) isEqual:@1],@"restore exact middle vacancy");
         Check([NFBMiniPlace(surviving,nil,@"B") isEqual:@[@"A",@"C",@"B"]],@"rollback restores membership without duplicate");
+        Check([NFBExclusionLabel(@[@"a"],@"a") isEqual:@"yes"],@"excluded app");
+        Check([NFBExclusionLabel(@[@"a"],@"b") isEqual:@"no"],@"independent app rule");
+        Check([NFBExclusionLabel(nil,@"a") isEqual:@"unknown"],@"absent preference does not imply a rule");
+        Check([NFBExclusionLabel(@[@1],@"a") isEqual:@"unknown"],@"reject mismatched storage");
+        Check([NFBExclusionLabel(@{@"a":@NO},@"a") isEqual:@"no"],@"explicit dictionary value");
         NSArray *slots98=@[@"wechat",@"settings",@"shop",@"music"];
         NSArray *after98=NFBDeckExchange(slots98,@"news",@"settings");
         Check([after98 isEqual:@[@"wechat",@"news",@"shop",@"music"]],@"swap into exact tapped slot");
